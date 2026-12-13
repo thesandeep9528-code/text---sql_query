@@ -365,9 +365,14 @@ def validate_execution_results(
     if dup_count > 0:
         warnings.append(f"Result contains {dup_count} duplicate row(s).")
 
-    # Check unexpected row count for top-N requests
-    expected_limit = _extract_top_limit((question or "").lower())
-    if expected_limit is not None and exec_result.total_rows > expected_limit:
+    # Check unexpected row count for global top-N requests (skip per-group top-N like "top 2 per city")
+    q_lower = (question or "").lower()
+    expected_limit = _extract_top_limit(q_lower)
+    if (
+        expected_limit is not None
+        and not _expects_grouping(q_lower)
+        and exec_result.total_rows > expected_limit
+    ):
         warnings.append(
             f"Expected at most {expected_limit} rows, but got {exec_result.total_rows}."
         )
