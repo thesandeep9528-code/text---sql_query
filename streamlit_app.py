@@ -63,9 +63,29 @@ def _render_sidebar(service: CopilotSessionService) -> None:
         port = st.number_input(
             "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
         )
-        database = st.text_input("Database", value=default_db, key="db_name")
+        db_choices = [
+            "shopsphere_db",
+            "food_delivery_db",
+            "saas_business_db",
+            "company_a_db",
+            "Custom...",
+        ]
+        default_idx = db_choices.index(default_db) if default_db in db_choices else 0
+        selected_db = st.selectbox("Database", options=db_choices, index=default_idx, key="db_select")
+        if selected_db == "Custom...":
+            database = st.text_input("Custom Database Name", value="", key="db_name_custom")
+        else:
+            database = selected_db
         username = st.text_input("Username", value=default_user, key="db_user")
         password = st.text_input("Password", value="", type="password", key="db_password")
+        env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
+        use_env_ro = False
+        if env_ro_pw and username.strip() == default_user:
+            use_env_ro = st.checkbox(
+                "Use .env read-only password",
+                value=True,
+                help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
+            )
 
         col1, col2 = st.columns(2)
         test_clicked = col1.button("Test", use_container_width=True)
@@ -74,13 +94,14 @@ def _render_sidebar(service: CopilotSessionService) -> None:
         )
 
         if test_clicked or connect_clicked:
+            resolved_password = env_ro_pw if use_env_ro else password
             try:
                 params = ConnectionParams(
                     host=host,
                     port=int(port),
                     database=database,
                     username=username,
-                    password=password,
+                    password=resolved_password,
                 )
             except ValueError as exc:
                 st.error(str(exc))
@@ -118,18 +139,81 @@ def _render_sidebar(service: CopilotSessionService) -> None:
             st.info("Not connected to any database.")
 
 
-def _render_response_card(resp: CopilotResponse) -> None:
+def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
+    """Extract clean selectable options from clarification questions for tick-mark UI."""
+    import re
+
+    options: list[str] = []
+    for q in clarification_questions:
+        # Extract parenthetical examples like "(e.g., revenue, order count)"
+        eg_match = re.search(r"\((?:e\.g\.,?|such as|like)?\s*([^)]+)\)", q, flags=re.IGNORECASE)
+        if eg_match:
+            raw_items = re.split(r",|\bor\b", eg_match.group(1))
+            for item in raw_items:
+                cleaned = item.strip(" .?\"'")
+                if cleaned and cleaned not in options:
+                    options.append(cleaned)
+
+        # Handle yes/no style questions ("Should cancelled or refunded orders be included...")
+        if re.match(r"^(should|do you want to include|would you like to include)\b", q.strip(), flags=re.IGNORECASE):
+            for yn in (f"Yes — {q.rstrip('?')}", f"No — exclude in: {q.rstrip('?')}"):
+                if yn not in options:
+                    options.append(yn)
+
+        # Handle "X or Y" phrasing when no e.g. list was found
+        if not eg_match and " or " in q.lower():
+            or_match = re.search(r"(?:by|between|for)\s+([a-zA-Z0-9_ ]+\s+or\s+[a-zA-Z0-9_ ,]+)\??$", q, flags=re.IGNORECASE)
+            if or_match:
+                for item in re.split(r",|\bor\b", or_match.group(1)):
+                    cleaned = item.strip(" .?\"'")
+                    if cleaned and cleaned not in options:
+                        options.append(cleaned)
+
+    return options[:6]
+
+
+def _render_response_card(
+    resp: CopilotResponse,
+    *,
+    service: CopilotSessionService | None = None,
+    is_latest: bool = False,
+    turn_idx: int = 0,
+) -> None:
     if resp.resolved_question and resp.resolved_question != resp.user_question:
-        st.caption(f"Resolved intent ({resp.intent_type}): {resp.resolved_question}")
+        st.caption(f"✅ Resolved intent ({resp.intent_type}): {resp.resolved_question}")
 
     if resp.status == "clarification_needed":
-        st.warning(resp.ambiguity_reason or "Clarification needed before generating SQL.")
+        st.warning(f"❓ {resp.ambiguity_reason or 'Clarification needed before generating SQL.'}")
         for q in resp.clarification_questions:
             st.markdown(f"- {q}")
+
+        if is_latest and service is not None:
+            tick_options = _extract_tick_options(resp.clarification_questions)
+            with st.form(f"clarify_form_{turn_idx}"):
+                selected: list[str] = []
+                if tick_options:
+                    st.markdown("**Tick your choice(s):**")
+                    for opt_i, opt in enumerate(tick_options):
+                        if st.checkbox(opt, key=f"clarify_chk_{turn_idx}_{opt_i}"):
+                            selected.append(opt)
+                custom_note = st.text_input(
+                    "Or type a custom clarification:",
+                    key=f"clarify_txt_{turn_idx}",
+                    placeholder="e.g. By total revenue from paid orders",
+                )
+                apply_btn = st.form_submit_button("✅ Apply Clarification", type="primary")
+
+            if apply_btn:
+                parts = selected + ([custom_note.strip()] if custom_note.strip() else [])
+                if parts:
+                    combined = "; ".join(parts)
+                    with st.spinner("Applying clarification and generating SQL..."):
+                        service.ask(combined)
+                    st.rerun()
         return
 
     if resp.status == "cannot_determine":
-        st.error(resp.error_message or "Cannot answer from the connected schema.")
+        st.error(f"❌ Missing schema / cannot determine: {resp.error_message or 'Cannot answer from the connected schema.'}")
         return
 
     if resp.generated_sql:
@@ -184,11 +268,17 @@ def _render_copilot_tab(service: CopilotSessionService) -> None:
     if not service.is_connected:
         st.info("Connect to a PostgreSQL database in the sidebar to start asking questions.")
 
-    for entry in service.chat_log:
+    total_turns = len(service.chat_log)
+    for idx, entry in enumerate(service.chat_log):
         with st.chat_message("user"):
             st.write(entry["question"])
         with st.chat_message("assistant"):
-            _render_response_card(entry["response"])
+            _render_response_card(
+                entry["response"],
+                service=service,
+                is_latest=(idx == total_turns - 1),
+                turn_idx=idx,
+            )
 
     with st.form("query_form", clear_on_submit=True):
         question = st.text_input(
