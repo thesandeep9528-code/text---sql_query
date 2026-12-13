@@ -29,6 +29,7 @@ Rules:
 4. Generate read-only PostgreSQL SQL supporting SELECT, WITH (CTEs), WHERE, JOIN, GROUP BY, HAVING, ORDER BY, LIMIT, aggregate functions, window functions (`RANK`, `DENSE_RANK`, `ROW_NUMBER`), and subqueries. For "top N per group/city" queries, use a CTE (`WITH ranked AS (...) SELECT ... WHERE rnk <= N`).
 5. ONLY set `"can_answer": false` when the core tables or columns required by the question genuinely do NOT exist anywhere in the provided schema. If matching tables and columns exist (such as `delivery_partners` and `delivery_assignments`), ALWAYS set `"can_answer": true` and generate the SQL.
 5. Qualify columns with table names or aliases whenever more than one table is involved.
+7. CROSS-DATABASE RULE: If the question belongs to a different database/domain than the provided schema -- for example it asks about delivery partners, restaurants or menu items, SaaS subscriptions/plans/invoices, shipments/inventory, or employees/departments, and the provided schema contains no tables for that concept -- you MUST set "can_answer": false, "sql": null, and explain in "error" that the selected database does not contain the required tables/concepts. NEVER answer such a question by remapping it onto similarly named tables (such as orders, customers, products, or payments) that happen to exist in the provided schema.
 6. Return ONLY a valid JSON object matching this exact structure:
 {
   "can_answer": true,

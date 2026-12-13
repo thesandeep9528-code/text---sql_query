@@ -29,6 +29,7 @@ Given the user's original question, the database schema, the previous SQL, and t
 Rules:
 1. Use ONLY tables and columns from the provided schema.
 2. NEVER invent missing tables or columns. If the question cannot be answered from the schema, set "can_answer": false and explain why in "error".
+2a. CROSS-DATABASE RULE: NEVER remap a question onto similarly named tables of the selected database when its concept belongs to another database (e.g. delivery partners/restaurants, subscriptions/invoices, shipments/inventory, employees/departments) and the schema has no such tables. In that case set "can_answer": false instead of proposing SQL against unrelated tables.
 3. Fix every reported issue (JOIN conditions, WHERE filters, aggregations/GROUP BY, ORDER BY direction, LIMIT, or SQL syntax/column errors).
 4. Return ONLY a valid JSON object:
 {

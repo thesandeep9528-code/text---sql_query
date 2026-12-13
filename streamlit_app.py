@@ -322,7 +322,13 @@ def _render_response_card(
         return
 
     if resp.status == "cannot_determine":
-        st.error(f"❌ Missing schema / cannot determine: {resp.error_message or 'Cannot answer from the connected schema.'}")
+        st.error(f"❌ {resp.error_message or 'Cannot answer from the connected schema.'}")
+        return
+
+    if resp.status == "failed":
+        # Error only: never show generated SQL or any result for a failed
+        # (e.g. cross-database) question.
+        st.error(f"❌ {resp.error_message or 'Query could not be executed on the selected database.'}")
         return
 
     if resp.generated_sql:
@@ -427,7 +433,7 @@ def _render_history_tab(service: CopilotSessionService) -> None:
     for idx, h in enumerate(service.history, start=1):
         if h.sql or h.error_message:
             with st.expander(f"{idx}. {h.question} [{h.status}]", expanded=False):
-                if h.sql:
+                if h.sql and h.status not in ("failed", "cannot_determine"):
                     st.code(h.sql, language="sql")
                 if h.error_message:
                     st.error(h.error_message)

@@ -17,8 +17,19 @@ from app.connection_manager import (
 )
 from app.conversation_manager import ConversationCopilot
 from app.query_executor import QueryExecutor
+from app.schema_guard import check_database_mismatch, mismatch_message
 from app.sql_generator import SQLGenerator
 from app.sql_validator import SQLValidator
+
+
+def _looks_like_missing_schema(issues: list[str]) -> bool:
+    """True when verifier issues show the SQL needs tables/columns of another DB."""
+    markers = (
+        "does not exist in database",
+        "does not exist on table",
+        "does not exist in referenced tables",
+    )
+    return any(marker in issue.lower() for issue in issues for marker in markers)
 
 
 @dataclass(frozen=True)
@@ -143,6 +154,19 @@ class CopilotSessionService:
                 error_message="Connect to a PostgreSQL database first.",
             )
 
+        # Cross-database guard: a question belonging to another database
+        # gets an error only -- no SQL generation, no execution, no result.
+        guard = check_database_mismatch(cleaned, self.db_manager.current_schema)
+        if guard.is_mismatch:
+            resp = CopilotResponse(
+                status="cannot_determine",
+                user_question=cleaned,
+                error_message=guard.message
+                or "This question does not belong to the selected database.",
+            )
+            self._record_turn(resp)
+            return resp
+
         turn = self.copilot.handle_with_manager(
             self.db_manager,
             cleaned,
@@ -166,18 +190,50 @@ class CopilotSessionService:
                 if turn.error_category == "schema_mismatch"
                 else "failed"
             )
+            err_detail = turn.error_message or "SQL generation failed."
+            if status == "cannot_determine":
+                err_detail = mismatch_message(
+                    self.db_manager.current_database or "",
+                    "the tables/columns required by this question",
+                    detail=err_detail,
+                )
             resp = CopilotResponse(
                 status=status,
                 user_question=cleaned,
                 resolved_question=turn.resolved_question,
                 intent_type=turn.intent_type,
-                error_message=turn.error_message or "SQL generation failed.",
+                error_message=err_detail,
             )
             self._record_turn(resp)
             return resp
 
         sql_res = turn.sql_result
         resolved_q = turn.resolved_question or cleaned
+
+        # If the generated SQL references tables of another database, reject
+        # it here: error only, and never let self-correction remap the
+        # question onto unrelated tables of the selected database.
+        pre_validation = self._validator.validate(
+            sql_res.sql, self.db_manager.current_schema
+        )
+        if (
+            not pre_validation.is_valid
+            and pre_validation.error_category == "missing_table"
+        ):
+            resp = CopilotResponse(
+                status="cannot_determine",
+                user_question=cleaned,
+                resolved_question=resolved_q,
+                intent_type=turn.intent_type,
+                error_message=mismatch_message(
+                    self.db_manager.current_database or "",
+                    "the tables required by this question",
+                    detail=pre_validation.error_message,
+                ),
+            )
+            self._record_turn(resp)
+            return resp
+
         report = self.verifier.verify_sql_and_execute(
             resolved_q,
             sql_res.sql,
@@ -191,6 +247,25 @@ class CopilotSessionService:
             err_msg = "; ".join(report.detected_issues) or (
                 exec_res.error_message if exec_res else "Verification failed."
             )
+
+        # Cross-database outcome: strip every trace of SQL/result so the UI
+        # shows only the error (no query, no rows, no correction attempts).
+        if report.overall_status == "cannot_determine" or (
+            report.overall_status == "failed" and _looks_like_missing_schema(report.detected_issues)
+        ):
+            resp = CopilotResponse(
+                status="cannot_determine",
+                user_question=cleaned,
+                resolved_question=resolved_q,
+                intent_type=turn.intent_type,
+                error_message=mismatch_message(
+                    self.db_manager.current_database or "",
+                    "the tables/columns required by this question",
+                    detail=err_msg,
+                ),
+            )
+            self._record_turn(resp)
+            return resp
 
         resp = CopilotResponse(
             status=report.overall_status,
