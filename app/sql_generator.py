@@ -24,8 +24,10 @@ Rules:
 2. NEVER invent, guess, or assume tables or columns that are not in the schema. However, standard derived calculations using existing columns (such as computing revenue from `quantity * unit_price` when those columns exist) ARE valid and should be generated rather than rejected.
 3. When filtering on status, category, or enum columns, use the EXACT string values shown in the table's CHECK constraints (for example `'paid'`, `'succeeded'`, `'delivered'`, `'active'`) — do NOT capitalize them unless the constraint shows uppercase. If a requested status (such as `'paid'`) belongs to a related table's CHECK constraint (e.g. `payments.payment_status`) rather than `orders.order_status`, JOIN that related table and filter on the column that actually allows that value.
 4. For negation / exclusion questions ("never placed", "without any", "who have not"), use `NOT EXISTS (SELECT 1 FROM ...)` or `col NOT IN (SELECT ... WHERE ... IS NOT NULL)` rather than `LEFT JOIN ... HAVING COUNT(...) = 0`.
+5. When using window ranking functions (`RANK()`, `DENSE_RANK()`, `ROW_NUMBER()`) for "top N" queries, `rank = 1` is the highest value (`OVER (ORDER BY metric DESC)`), so the outer `ORDER BY` MUST sort by `rank ASC` (or `metric DESC`), NEVER `rank DESC`.
 3. If the question references tables, columns, or concepts that cannot be answered from the provided schema, set "can_answer": false, "sql": null, and explain clearly what is missing in "error".
-4. Generate read-only PostgreSQL SQL supporting SELECT, WHERE, JOIN, GROUP BY, HAVING, ORDER BY, LIMIT, aggregate functions, and subqueries as needed.
+4. Generate read-only PostgreSQL SQL supporting SELECT, WITH (CTEs), WHERE, JOIN, GROUP BY, HAVING, ORDER BY, LIMIT, aggregate functions, window functions (`RANK`, `DENSE_RANK`, `ROW_NUMBER`), and subqueries. For "top N per group/city" queries, use a CTE (`WITH ranked AS (...) SELECT ... WHERE rnk <= N`).
+5. ONLY set `"can_answer": false` when the core tables or columns required by the question genuinely do NOT exist anywhere in the provided schema. If matching tables and columns exist (such as `delivery_partners` and `delivery_assignments`), ALWAYS set `"can_answer": true` and generate the SQL.
 5. Qualify columns with table names or aliases whenever more than one table is involved.
 6. Return ONLY a valid JSON object matching this exact structure:
 {

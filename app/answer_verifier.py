@@ -196,8 +196,13 @@ def verify_sql_structure(
     order_node = root.args.get("order")
     limit_node = root.args.get("limit")
     expected_limit = _extract_top_limit(q_lower)
+    has_window_rank = any(
+        isinstance(w.this, (exp.RowNumber,)) or "RANK" in w.sql(dialect="postgres").upper()
+        for w in root.find_all(exp.Window)
+    )
+    is_per_group_top_n = has_window_rank and _expects_grouping(q_lower)
 
-    if expected_limit is not None:
+    if expected_limit is not None and not is_per_group_top_n:
         if order_node is None:
             issues.append(
                 {
@@ -228,22 +233,37 @@ def verify_sql_structure(
     if order_node is not None and isinstance(order_node, exp.Order):
         ordered_exprs = order_node.expressions or []
         if ordered_exprs:
+            for ord_expr in ordered_exprs:
+                ord_sql = ord_expr.this.sql(dialect="postgres").lower() if ord_expr.this else ""
+                ord_is_desc = bool(ord_expr.args.get("desc"))
+                if has_window_rank and any(tok in ord_sql for tok in ("rank", "rnk", "row_num")) and ord_is_desc and _expects_descending(q_lower):
+                    issues.append(
+                        {
+                            "code": "incorrect_order_by",
+                            "message": "Window ranking assigns rank 1 to the top item; outer ORDER BY rank must be ASC (or ORDER BY metric DESC), not rank DESC.",
+                        }
+                    )
+                    break
+
             first_ord = ordered_exprs[0]
             is_desc = bool(first_ord.args.get("desc"))
-            if _expects_descending(q_lower) and not is_desc:
-                issues.append(
-                    {
-                        "code": "incorrect_order_by",
-                        "message": "Question asks for highest/top/descending order, but ORDER BY is ascending.",
-                    }
-                )
-            elif _expects_ascending(q_lower) and is_desc:
-                issues.append(
-                    {
-                        "code": "incorrect_order_by",
-                        "message": "Question asks for lowest/bottom/ascending order, but ORDER BY is descending.",
-                    }
-                )
+            first_ord_sql = first_ord.this.sql(dialect="postgres").lower() if first_ord.this else ""
+            ordering_by_rank_col = any(tok in first_ord_sql for tok in ("rank", "rnk", "row_num"))
+            if not is_per_group_top_n:
+                if _expects_descending(q_lower) and not is_desc and not (has_window_rank and ordering_by_rank_col):
+                    issues.append(
+                        {
+                            "code": "incorrect_order_by",
+                            "message": "Question asks for highest/top/descending order, but ORDER BY is ascending.",
+                        }
+                    )
+                elif _expects_ascending(q_lower) and is_desc:
+                    issues.append(
+                        {
+                            "code": "incorrect_order_by",
+                            "message": "Question asks for lowest/bottom/ascending order, but ORDER BY is descending.",
+                        }
+                    )
     elif ("ordered by" in q_lower or "sorted by" in q_lower) and order_node is None:
         issues.append(
             {

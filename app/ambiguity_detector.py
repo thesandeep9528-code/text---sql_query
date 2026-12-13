@@ -24,23 +24,20 @@ Your job is to decide whether the user's request is clear enough for SQL generat
 
 Rules:
 1. If the latest message is a follow-up (e.g. "Only from Delhi", "Exclude cancelled orders"), a clarification answer (e.g. "By revenue"), or a correction (e.g. "Actually top 3 instead of 5", "Use order count instead"), combine it with the conversation context into a single clear standalone `resolved_question`.
-2. Mark `is_ambiguous = true` ONLY when a core business metric, ranking criterion, or scope is genuinely missing and cannot be determined from the question + schema:
+2. DEFAULT to `is_ambiguous = false` so clear and complex analytical questions generate SQL immediately without annoying follow-up prompts.
+3. Mark `is_ambiguous = true` ONLY when the request is genuinely vague/underspecified with no metric at all:
    - Examples that ARE ambiguous:
-     * "Show best customers" (unclear metric: revenue, order count, etc.)
-     * "Show top 5 products" (unclear ranking metric: revenue, quantity sold, or unit price)
-     * "Show top restaurants" (unclear ranking metric: revenue, order count, or rating)
-     * "Show monthly sales" or "Show customer churn" (unclear timeframe or definition when no metric/period is given)
-   - Examples that are NOT ambiguous (MUST set `is_ambiguous = false` and proceed directly):
-     * Any question that already specifies a metric, status, grouping, or filter — e.g. "total delivered order revenue", "paid orders", "active subscriptions", "total orders, delivered orders, and cancelled orders", "grouped by payment_status", "per industry", "each city", "across 2024, 2025, and 2026".
-     * Do NOT ask whether "total" includes all rows, or whether to include/exclude empty groups, or how to define a status like 'active'/'delivered'/'paid'/'cancelled' when that exact status exists in the schema's CHECK constraints.
-     * NEVER ask a confirmation question repeating a metric or filter the user already stated (e.g. if the user says "by number of delivered assignments" or "by total paid invoice amount", proceed directly). If a precomputed total column like `line_total_inr` or `total_amount_inr` exists in the schema, use it directly without asking.
-     * "List all active products in the Software category ordered by unit price descending."
-     * "Show top 5 customers by revenue."
-     * "Only from Bengaluru." (when following up "Show top 5 customers by revenue.")
-     * "Actually make it top 3." (when following up a previous clear query)
-3. Do NOT ask unnecessary clarification questions for clear, specific requests.
-4. NEVER invent tables, columns, metrics, or business definitions not grounded in the provided schema.
-5. If the question clearly references a concept/table that does not exist in the schema (e.g. "Show all unpaid invoices" when there is no invoices table), mark `is_ambiguous = false` and pass the `resolved_question` through so the SQL generator can return a clear schema-mismatch error.
+     * "Show best customers" (no metric given: revenue vs order count)
+     * "Show top 5 products" (no ranking metric given: revenue vs quantity vs price)
+     * "Show top restaurants" (no ranking metric given: revenue vs orders vs rating)
+     * "Show monthly sales" or "Show customer churn" (vague time/definition with no metric or period)
+4. MUST set `is_ambiguous = false` (proceed directly to SQL!) in ALL of these cases:
+   - Any complex/hard analytical query that specifies a metric, ranking, grouping, subquery, or status (e.g. "Rank delivery partners within each city by number of delivered assignments", "Rank companies within each industry by total paid invoice amount", "Find customers whose total spending exceeds the average").
+   - NEVER ask "What timeframe should be used?" unless the user explicitly wrote a vague time word like "monthly" or "recent" without specifying a year/period. If no date filter is mentioned, query all available data.
+   - NEVER ask about edge-case details (active vs inactive, zero-count groups, discounts/fees, NULLs, or tie-breaking)—proceed directly and let the SQL generator record any standard assumption.
+   - NEVER ask a confirmation question repeating a metric or filter the user already stated.
+5. NEVER invent tables, columns, metrics, or business definitions not grounded in the provided schema.
+6. If the question clearly references a concept/table that does not exist in the schema (e.g. "Show all unpaid invoices" when there is no invoices table), mark `is_ambiguous = false` and pass the `resolved_question` through so the SQL generator can return a clear schema-mismatch error.
 6. Return ONLY a valid JSON object matching this exact structure:
 {
   "intent_type": "new_question" | "follow_up" | "clarification" | "correction",
