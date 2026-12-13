@@ -227,6 +227,25 @@ def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
                     if cleaned and cleaned not in options:
                         options.append(cleaned)
 
+        # Timeframe / date-range questions without explicit (e.g., ...)
+        if re.search(r"\b(timeframe|date range|period|which months?|which years?)\b", q, flags=re.IGNORECASE):
+            for tf in ("All time", "2026 only", "2025 only", "Last 6 months"):
+                if tf not in options:
+                    options.append(tf)
+
+        # Metric / ranking questions without explicit (e.g., ...)
+        if not options and re.search(r"\b(metric|rank|define\s+['\"]?(best|top))\b", q, flags=re.IGNORECASE):
+            for m in ("Total revenue", "Order count", "Average rating"):
+                if m not in options:
+                    options.append(m)
+
+    if not options and clarification_questions:
+        options = [
+            "All records (no extra filter)",
+            "Include only completed / delivered / paid",
+            "Exclude cancelled and refunded",
+        ]
+
     return options[:6]
 
 

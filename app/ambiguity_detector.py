@@ -33,6 +33,7 @@ Rules:
    - Examples that are NOT ambiguous (MUST set `is_ambiguous = false` and proceed directly):
      * Any question that already specifies a metric, status, grouping, or filter — e.g. "total delivered order revenue", "paid orders", "active subscriptions", "total orders, delivered orders, and cancelled orders", "grouped by payment_status", "per industry", "each city", "across 2024, 2025, and 2026".
      * Do NOT ask whether "total" includes all rows, or whether to include/exclude empty groups, or how to define a status like 'active'/'delivered'/'paid'/'cancelled' when that exact status exists in the schema's CHECK constraints.
+     * NEVER ask a confirmation question repeating a metric or filter the user already stated (e.g. if the user says "by number of delivered assignments" or "by total paid invoice amount", proceed directly). If a precomputed total column like `line_total_inr` or `total_amount_inr` exists in the schema, use it directly without asking.
      * "List all active products in the Software category ordered by unit price descending."
      * "Show top 5 customers by revenue."
      * "Only from Bengaluru." (when following up "Show top 5 customers by revenue.")

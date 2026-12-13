@@ -263,6 +263,39 @@ def verify_sql_structure(
             }
         )
 
+    # 6. Check enum/status string literals against PostgreSQL CHECK constraints
+    checks.append("check_constraint_literals")
+    alias_to_tbl: dict[str, Any] = {}
+    tbl_map = {name.lower(): tbl for name, tbl in schema.tables.items()}
+    for tbl_node in root.find_all(exp.Table):
+        tname = (tbl_node.name or "").lower()
+        if tname in tbl_map:
+            alias_to_tbl[tname] = tbl_map[tname]
+            if tbl_node.alias:
+                alias_to_tbl[tbl_node.alias.lower()] = tbl_map[tname]
+
+    for eq_node in root.find_all(exp.EQ):
+        col_side = eq_node.left if isinstance(eq_node.left, exp.Column) else (eq_node.right if isinstance(eq_node.right, exp.Column) else None)
+        lit_side = eq_node.right if isinstance(eq_node.right, exp.Literal) else (eq_node.left if isinstance(eq_node.left, exp.Literal) else None)
+        if col_side is None or lit_side is None or not lit_side.is_string:
+            continue
+        col_name = (col_side.name or "").lower()
+        val_str = str(lit_side.this)
+        target_tbl = alias_to_tbl.get((col_side.table or "").lower()) if col_side.table else None
+        candidate_tbls = [target_tbl] if target_tbl else list({t.name: t for t in alias_to_tbl.values()}.values())
+        for tbl in candidate_tbls:
+            for chk in getattr(tbl, "check_constraints", []):
+                if col_name in chk.lower() and "ARRAY[" in chk:
+                    allowed = re.findall(r"'([^']+)'", chk)
+                    if allowed and val_str not in allowed:
+                        issues.append(
+                            {
+                                "code": "invalid_status_literal",
+                                "message": f"Value '{val_str}' is not valid for {tbl.name}.{col_name} (allowed: {allowed}).",
+                            }
+                        )
+                        break
+
     return checks, issues
 
 
