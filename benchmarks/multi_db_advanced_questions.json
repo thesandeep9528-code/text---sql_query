@@ -1,0 +1,53 @@
+{
+  "shopsphere_db": [
+    {"id": "SS01", "type": "3_table_join", "question": "Show the top 5 product categories by total paid item revenue in INR."},
+    {"id": "SS02", "type": "window_function", "question": "Rank customers by their total paid order amount in INR using DENSE_RANK and return the top 10."},
+    {"id": "SS03", "type": "conditional_agg", "question": "Show each payment method with total transactions, count of paid transactions, and count of failed transactions."},
+    {"id": "SS04", "type": "group_by_having", "question": "List shipping states that have more than 200 delivered orders and total order value above 5000000 INR."},
+    {"id": "SS05", "type": "date_comparison", "question": "Compare yearly paid order count and paid revenue across 2024, 2025, and 2026 ordered by year."},
+    {"id": "SS06", "type": "nested_subquery", "question": "Find products whose unit price in INR is higher than the average unit price of their own category."},
+    {"id": "SS07", "type": "null_handling", "question": "Count payments where paid_at is NULL grouped by payment_status."},
+    {"id": "SS08", "type": "multi_table_join", "question": "Show the top 5 products with the highest total refunded amount in INR across returns."},
+    {"id": "SS09", "type": "ranking_top_n", "question": "Find the top 3 courier partners by number of delivered shipments and average delivery days."},
+    {"id": "SS10", "type": "multi_table_join", "question": "Show average review rating and review count per product category ordered by average rating descending."},
+    {"id": "SS11", "type": "subquery_exclusion", "question": "Count how many active products have zero rows in order_items."},
+    {"id": "SS12", "type": "complex_metric", "question": "Calculate monthly net paid revenue (paid payments minus processed refunds) in 2026 ordered by month."},
+    {"id": "SS13", "type": "inventory_check", "question": "List products whose available stock (stock_quantity minus reserved_quantity) is below their reorder_level."},
+    {"id": "SS14", "type": "date_comparison", "question": "Show customer segment breakdown of orders and average order value in 2026."},
+    {"id": "SS15", "type": "ambiguous", "question": "Show best performing products"}
+  ],
+  "food_delivery_db": [
+    {"id": "FD01", "type": "3_table_join", "question": "Show the top 5 restaurants by total delivered order revenue in INR."},
+    {"id": "FD02", "type": "window_function", "question": "Rank delivery partners within each city by number of delivered assignments using RANK()."},
+    {"id": "FD03", "type": "conditional_agg", "question": "Show each city with total orders, delivered orders, and cancelled orders."},
+    {"id": "FD04", "type": "group_by_having", "question": "List menu items ordered at least 40 times with total item revenue above 10000 INR."},
+    {"id": "FD05", "type": "date_comparison", "question": "Compare monthly delivered order revenue in 2026 ordered by month ascending."},
+    {"id": "FD06", "type": "nested_subquery", "question": "Find customers whose total spending on delivered orders exceeds the overall average customer spending."},
+    {"id": "FD07", "type": "null_handling", "question": "Count how many orders did not use any coupon (coupon_id is NULL) versus orders that used a coupon."},
+    {"id": "FD08", "type": "null_handling", "question": "Find reviews where delivery_rating is NULL and count them by restaurant."},
+    {"id": "FD09", "type": "3_table_join", "question": "Show average food rating and total delivered orders per cuisine type ordered by average rating descending."},
+    {"id": "FD10", "type": "multi_table_join", "question": "List refund reasons with total refund count and total refunded INR for processed refunds."},
+    {"id": "FD11", "type": "ranking_top_n", "question": "Show the top 5 branches by average delivery distance in km for delivered assignments."},
+    {"id": "FD12", "type": "complex_metric", "question": "Calculate the cancellation rate percentage per city across all orders."},
+    {"id": "FD13", "type": "subquery_exclusion", "question": "List delivery partners who have zero failed or cancelled delivery assignments."},
+    {"id": "FD14", "type": "date_comparison", "question": "Show yearly paid revenue by payment method for 2024, 2025, and 2026."},
+    {"id": "FD15", "type": "ambiguous", "question": "Show top restaurants"}
+  ],
+  "saas_business_db": [
+    {"id": "SB01", "type": "3_table_join", "question": "Show total succeeded payment revenue in INR per subscription plan name ordered by revenue descending."},
+    {"id": "SB02", "type": "window_function", "question": "Rank companies within each industry by total paid invoice amount using DENSE_RANK()."},
+    {"id": "SB03", "type": "conditional_agg", "question": "Show each company size with total subscriptions, active subscriptions, and cancelled subscriptions."},
+    {"id": "SB04", "type": "group_by_having", "question": "List companies that have more than 5 paid invoices and total paid amount above 100000 INR."},
+    {"id": "SB05", "type": "date_comparison", "question": "Compare yearly invoiced total_inr and paid invoice count across 2024, 2025, and 2026."},
+    {"id": "SB06", "type": "nested_subquery", "question": "Find companies whose total usage units consumed is above the average usage per company."},
+    {"id": "SB07", "type": "null_handling", "question": "Count support tickets where resolved_at is NULL grouped by priority."},
+    {"id": "SB08", "type": "null_handling", "question": "Count users who have never logged in (last_login_at is NULL) per company size."},
+    {"id": "SB09", "type": "3_table_join", "question": "Show total usage units consumed by event_type for enterprise companies."},
+    {"id": "SB10", "type": "multi_table_join", "question": "List companies with open or in_progress urgent support tickets and their current subscription status."},
+    {"id": "SB11", "type": "ranking_top_n", "question": "Show the top 5 companies by total refunded amount in INR for processed refunds."},
+    {"id": "SB12", "type": "complex_metric", "question": "Calculate average ticket resolution hours for resolved and closed support tickets by priority."},
+    {"id": "SB13", "type": "subquery_exclusion", "question": "List subscription plans that currently have zero past_due subscriptions."},
+    {"id": "SB14", "type": "date_comparison", "question": "Show monthly succeeded payment revenue in 2026 ordered by month ascending."},
+    {"id": "SB15", "type": "ambiguous", "question": "Show customer churn"}
+  ]
+}
