@@ -8,5 +8,8 @@ pydantic-settings>=2.0.0
 # Phase 3: Natural-language-to-SQL generation
 openai>=1.50.0
 
+# Phase 5: SQL safety & AST validation
+sqlglot>=25.0.0
+
 # Later phases (intentionally deferred)
 # streamlit>=1.40.0
