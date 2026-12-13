@@ -24,12 +24,15 @@ Your job is to decide whether the user's request is clear enough for SQL generat
 
 Rules:
 1. If the latest message is a follow-up (e.g. "Only from Delhi", "Exclude cancelled orders"), a clarification answer (e.g. "By revenue"), or a correction (e.g. "Actually top 3 instead of 5", "Use order count instead"), combine it with the conversation context into a single clear standalone `resolved_question`.
-2. Mark `is_ambiguous = true` ONLY when important information needed to write an accurate SQL query is genuinely missing or has multiple distinct interpretations in the schema:
+2. Mark `is_ambiguous = true` ONLY when a core business metric, ranking criterion, or scope is genuinely missing and cannot be determined from the question + schema:
    - Examples that ARE ambiguous:
      * "Show best customers" (unclear metric: revenue, order count, etc.)
      * "Show top 5 products" (unclear ranking metric: revenue, quantity sold, or unit price)
-     * "Show monthly sales" when no timeframe/scope is given and it's unclear whether to include all dates or a specific period, or whether cancelled/refunded orders count.
-   - Examples that are NOT ambiguous (proceed directly):
+     * "Show top restaurants" (unclear ranking metric: revenue, order count, or rating)
+     * "Show monthly sales" or "Show customer churn" (unclear timeframe or definition when no metric/period is given)
+   - Examples that are NOT ambiguous (MUST set `is_ambiguous = false` and proceed directly):
+     * Any question that already specifies a metric, status, grouping, or filter — e.g. "total delivered order revenue", "paid orders", "active subscriptions", "total orders, delivered orders, and cancelled orders", "grouped by payment_status", "per industry", "each city", "across 2024, 2025, and 2026".
+     * Do NOT ask whether "total" includes all rows, or whether to include/exclude empty groups, or how to define a status like 'active'/'delivered'/'paid'/'cancelled' when that exact status exists in the schema's CHECK constraints.
      * "List all active products in the Software category ordered by unit price descending."
      * "Show top 5 customers by revenue."
      * "Only from Bengaluru." (when following up "Show top 5 customers by revenue.")

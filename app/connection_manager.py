@@ -118,6 +118,7 @@ class TableSchema:
     columns: list[ColumnInfo]
     primary_keys: list[str]
     foreign_keys: list[ForeignKeyInfo]
+    check_constraints: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -372,11 +373,27 @@ class DynamicDatabaseManager:
                     }
                 )
 
+            check_constraints: list[str] = []
+            try:
+                raw_checks = db_inspector.get_check_constraints(table_name, schema=schema_name) or []
+                for chk in raw_checks:
+                    sqltext = str(chk.get("sqltext") or "").strip()
+                    if sqltext:
+                        cleaned_chk = (
+                            sqltext.replace("::character varying", "")
+                            .replace("::text[]", "")
+                            .replace("::text", "")
+                        )
+                        check_constraints.append(cleaned_chk)
+            except (NotImplementedError, Exception):
+                pass
+
             tables[table_name] = TableSchema(
                 name=table_name,
                 columns=columns,
                 primary_keys=primary_keys,
                 foreign_keys=foreign_keys,
+                check_constraints=check_constraints,
             )
 
         schema_snapshot = DatabaseSchema(
