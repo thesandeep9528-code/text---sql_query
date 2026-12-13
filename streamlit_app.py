@@ -16,6 +16,14 @@ from app.copilot_service import CopilotResponse, CopilotSessionService
 
 load_dotenv()
 
+# Mirror top-level Streamlit Secrets into os.environ for backend services
+try:
+    for _k, _v in st.secrets.items():
+        if isinstance(_v, str) and _k not in os.environ:
+            os.environ[_k] = _v
+except Exception:
+    pass
+
 REPORT_JSON_PATH = Path(__file__).resolve().parent / "reports" / "company_a_benchmark_report.json"
 
 
@@ -98,24 +106,41 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                     help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
                 )
         else:
+            remote_default_host = os.getenv("REMOTE_DB_HOST", "")
             host = st.text_input(
                 "Host / IP",
-                value="",
-                placeholder="e.g. db.example.com or 203.0.113.10",
+                value=remote_default_host,
+                placeholder="e.g. ep-xxx.aws.neon.tech",
                 key="remote_db_host",
             )
             port = st.number_input(
                 "Port", min_value=1, max_value=65535, value=5432, step=1, key="remote_db_port"
             )
-            database = st.text_input(
+            remote_db_choices = [
+                "shopsphere_db",
+                "food_delivery_db",
+                "saas_business_db",
+                "company_a_db",
+                "Custom...",
+            ]
+            selected_remote_db = st.selectbox(
                 "Database Name",
-                value="",
-                placeholder="e.g. analytics_prod",
-                key="remote_db_name",
+                options=remote_db_choices,
+                index=0,
+                key="remote_db_select",
             )
+            if selected_remote_db == "Custom...":
+                database = st.text_input(
+                    "Custom Database Name",
+                    value="",
+                    placeholder="e.g. neondb",
+                    key="remote_db_name",
+                )
+            else:
+                database = selected_remote_db
             username = st.text_input(
                 "Username",
-                value="",
+                value=default_user if env_ro_pw else "",
                 placeholder="read-only PostgreSQL user",
                 key="remote_db_user",
             )
@@ -125,6 +150,13 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                 type="password",
                 key="remote_db_password",
             )
+            if env_ro_pw and username.strip() == default_user:
+                use_env_ro = st.checkbox(
+                    "Use Secrets / .env read-only password",
+                    value=True,
+                    key="remote_use_env_ro",
+                    help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
+                )
             c_ssl, c_to = st.columns(2)
             sslmode = c_ssl.selectbox(
                 "SSL Mode",

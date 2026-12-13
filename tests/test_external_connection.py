@@ -175,8 +175,9 @@ class TestLiveRemoteErrorAndStreamlitMode(unittest.TestCase):
         at.sidebar.radio(key="db_conn_mode").set_value("Remote Database").run()
         self.assertFalse(at.exception)
         labels = [ti.label for ti in at.sidebar.text_input]
+        sb_labels = [sb.label for sb in at.sidebar.selectbox]
         self.assertIn("Host / IP", labels)
-        self.assertIn("Database Name", labels)
+        self.assertIn("Database Name", sb_labels)
 
 
 if __name__ == "__main__":
