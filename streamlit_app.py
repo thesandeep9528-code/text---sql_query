@@ -1,0 +1,329 @@
+"""AI Text-to-SQL Copilot — Streamlit Frontend (Phase 8)."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import streamlit as st
+from dotenv import load_dotenv
+
+from app.connection_manager import ConnectionParams, DatabaseSchema
+from app.copilot_service import CopilotResponse, CopilotSessionService
+
+load_dotenv()
+
+REPORT_JSON_PATH = Path(__file__).resolve().parent / "reports" / "company_a_benchmark_report.json"
+
+
+def _get_service() -> CopilotSessionService:
+    if "copilot_service" not in st.session_state:
+        st.session_state.copilot_service = CopilotSessionService()
+    return st.session_state.copilot_service
+
+
+def _render_schema_sidebar(schema: DatabaseSchema) -> None:
+    st.caption(f"Tables discovered: {len(schema.tables)}")
+    for table_name in sorted(schema.tables.keys()):
+        tbl = schema.tables[table_name]
+        with st.expander(f"{tbl.name} ({len(tbl.columns)} cols)", expanded=False):
+            pk_set = set(tbl.primary_keys)
+            rows = [
+                {
+                    "Column": col.name,
+                    "Type": col.data_type,
+                    "Key": "PK" if col.name in pk_set else "",
+                    "Nullable": "Yes" if col.nullable else "No",
+                }
+                for col in tbl.columns
+            ]
+            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+            if tbl.foreign_keys:
+                for fk in tbl.foreign_keys:
+                    st.caption(
+                        f"FK: {', '.join(fk.constrained_columns)} -> "
+                        f"{fk.referred_table}({', '.join(fk.referred_columns)})"
+                    )
+
+
+def _render_sidebar(service: CopilotSessionService) -> None:
+    with st.sidebar:
+        st.header("Database Connection")
+        st.caption("Connect with a non-superuser read-only PostgreSQL role.")
+
+        default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
+        default_port = int(os.getenv("COMPANY_A_DB_PORT", "5432"))
+        default_db = os.getenv("COMPANY_A_DB_NAME", "company_a_db")
+        default_user = os.getenv("COMPANY_A_RO_DB_USER", "copilot_readonly")
+
+        host = st.text_input("Host", value=default_host, key="db_host")
+        port = st.number_input(
+            "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
+        )
+        database = st.text_input("Database", value=default_db, key="db_name")
+        username = st.text_input("Username", value=default_user, key="db_user")
+        password = st.text_input("Password", value="", type="password", key="db_password")
+
+        col1, col2 = st.columns(2)
+        test_clicked = col1.button("Test", use_container_width=True)
+        connect_clicked = col2.button(
+            "Connect", type="primary", use_container_width=True
+        )
+
+        if test_clicked or connect_clicked:
+            try:
+                params = ConnectionParams(
+                    host=host,
+                    port=int(port),
+                    database=database,
+                    username=username,
+                    password=password,
+                )
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                if test_clicked:
+                    with st.spinner("Testing connection..."):
+                        res = service.test_connection(params)
+                    if res.success:
+                        st.success(res.message)
+                    else:
+                        st.error(res.message)
+                elif connect_clicked:
+                    with st.spinner("Connecting and inspecting schema..."):
+                        res = service.connect_database(params)
+                    if res.success:
+                        st.success(res.message)
+                    else:
+                        st.error(res.message)
+
+        if service.is_connected:
+            st.success(f"Connected: {service.current_connection_summary}")
+            c_disc, c_clr = st.columns(2)
+            if c_disc.button("Disconnect", use_container_width=True):
+                service.disconnect_database()
+                st.rerun()
+            if c_clr.button("Reset Chat", use_container_width=True):
+                service.clear_conversation()
+                st.rerun()
+
+            if service.current_schema is not None:
+                st.divider()
+                st.subheader("Schema")
+                _render_schema_sidebar(service.current_schema)
+        else:
+            st.info("Not connected to any database.")
+
+
+def _render_response_card(resp: CopilotResponse) -> None:
+    if resp.resolved_question and resp.resolved_question != resp.user_question:
+        st.caption(f"Resolved intent ({resp.intent_type}): {resp.resolved_question}")
+
+    if resp.status == "clarification_needed":
+        st.warning(resp.ambiguity_reason or "Clarification needed before generating SQL.")
+        for q in resp.clarification_questions:
+            st.markdown(f"- {q}")
+        return
+
+    if resp.status == "cannot_determine":
+        st.error(resp.error_message or "Cannot answer from the connected schema.")
+        return
+
+    if resp.generated_sql:
+        st.markdown("**Generated SQL**")
+        st.code(resp.generated_sql, language="sql")
+
+    meta_cols = st.columns(2)
+    if resp.explanation:
+        meta_cols[0].markdown(f"**Explanation:** {resp.explanation}")
+    if resp.tables_used or resp.columns_used:
+        meta_cols[1].markdown(
+            f"**Tables:** {', '.join(resp.tables_used) or '—'}  \n"
+            f"**Columns:** {', '.join(resp.columns_used) or '—'}"
+        )
+
+    if resp.assumptions:
+        st.caption("Assumptions: " + "; ".join(resp.assumptions))
+
+    report = resp.verification_report
+    if report is not None:
+        exec_res = report.final_execution_result
+        if exec_res is not None and exec_res.success:
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Rows Returned", exec_res.total_rows)
+            m2.metric("Execution Time", f"{exec_res.execution_time_ms:.1f} ms")
+            m3.metric("Corrections", report.corrections_attempted)
+
+            if exec_res.rows:
+                df = pd.DataFrame(exec_res.rows, columns=exec_res.columns)
+                st.dataframe(df, hide_index=True, use_container_width=True)
+            else:
+                st.info("Query executed successfully and returned 0 rows.")
+        elif resp.error_message:
+            st.error(resp.error_message)
+
+        with st.expander(f"Verification ({report.overall_status})", expanded=False):
+            st.write(f"**Checks performed:** {', '.join(report.checks_performed) or 'None'}")
+            if report.detected_issues:
+                st.write("**Detected issues:**")
+                for issue in report.detected_issues:
+                    st.markdown(f"- {issue}")
+            if report.correction_history:
+                st.write("**Correction attempts:**")
+                for item in report.correction_history:
+                    st.json(item)
+            st.caption(report.verification_note)
+    elif resp.error_message:
+        st.error(resp.error_message)
+
+
+def _render_copilot_tab(service: CopilotSessionService) -> None:
+    if not service.is_connected:
+        st.info("Connect to a PostgreSQL database in the sidebar to start asking questions.")
+
+    for entry in service.chat_log:
+        with st.chat_message("user"):
+            st.write(entry["question"])
+        with st.chat_message("assistant"):
+            _render_response_card(entry["response"])
+
+    with st.form("query_form", clear_on_submit=True):
+        question = st.text_input(
+            "Ask a business question (or follow up on the previous query):",
+            placeholder="e.g. Show top 5 customers by revenue for paid orders",
+            disabled=not service.is_connected,
+        )
+        submitted = st.form_submit_button(
+            "Submit Query", type="primary", disabled=not service.is_connected
+        )
+
+    if submitted and question.strip():
+        with st.spinner("Analyzing question, validating SQL, and executing safely..."):
+            service.ask(question.strip())
+        st.rerun()
+
+
+def _render_history_tab(service: CopilotSessionService) -> None:
+    st.subheader("Session Query History")
+    if not service.history:
+        st.info("No queries executed in this session yet.")
+        return
+
+    summary_rows = [
+        {
+            "Time (UTC)": h.timestamp_utc,
+            "Database": h.database_name,
+            "Question": h.question,
+            "Status": h.status,
+            "Rows": h.row_count,
+            "Time (ms)": h.execution_time_ms,
+        }
+        for h in service.history
+    ]
+    st.dataframe(pd.DataFrame(summary_rows), hide_index=True, use_container_width=True)
+
+    for idx, h in enumerate(service.history, start=1):
+        if h.sql or h.error_message:
+            with st.expander(f"{idx}. {h.question} [{h.status}]", expanded=False):
+                if h.sql:
+                    st.code(h.sql, language="sql")
+                if h.error_message:
+                    st.error(h.error_message)
+
+
+def _render_evaluation_tab() -> None:
+    st.subheader("Benchmark Evaluation (Phase 7)")
+    if not REPORT_JSON_PATH.exists():
+        st.warning(
+            "No benchmark report found yet. Run `python scripts/run_benchmark.py` "
+            "to generate real evaluation metrics."
+        )
+        return
+
+    data: dict[str, Any] = json.loads(REPORT_JSON_PATH.read_text(encoding="utf-8"))
+    st.caption(
+        f"Database: `{data.get('database_name')}` | Model: `{data.get('model')}` | "
+        f"Generated: `{data.get('generated_at_utc')}`"
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Overall Accuracy", f"{data.get('overall_accuracy_pct', 0)}%", f"{data.get('passed_cases')}/{data.get('total_cases')} passed")
+    c2.metric("Execution Success", f"{data.get('execution_success_rate_pct', 0)}%")
+    c3.metric("Avg Latency", f"{data.get('avg_latency_ms', 0)} ms")
+    cost = data.get("total_estimated_cost_usd")
+    c4.metric("Est. API Cost", f"${cost:.4f}" if isinstance(cost, (int, float)) else "N/A")
+
+    diff_metrics = data.get("difficulty_metrics", {})
+    if diff_metrics:
+        st.markdown("**Difficulty Breakdown**")
+        diff_rows = [
+            {
+                "Difficulty": level,
+                "Total": vals.get("total", 0),
+                "Passed": vals.get("passed", 0),
+                "Failed": vals.get("failed", 0),
+                "Accuracy (%)": vals.get("accuracy_pct", 0.0),
+            }
+            for level, vals in diff_metrics.items()
+        ]
+        st.dataframe(pd.DataFrame(diff_rows), hide_index=True, use_container_width=True)
+
+    results = data.get("results", [])
+    if results:
+        st.markdown("**Benchmark Cases**")
+        case_rows = [
+            {
+                "ID": r["test_id"],
+                "Difficulty": r["difficulty"],
+                "Category": r["category"],
+                "Passed": r["passed"],
+                "Expected": r["expected_behavior"],
+                "Actual": r["actual_behavior"],
+                "Latency (ms)": r["latency_ms"],
+                "Question": r["question"],
+            }
+            for r in results
+        ]
+        st.dataframe(pd.DataFrame(case_rows), hide_index=True, use_container_width=True)
+
+        failed = [r for r in results if not r["passed"]]
+        if failed:
+            st.markdown("**Failed Cases Detail**")
+            for f in failed:
+                with st.expander(f"{f['test_id']} ({f['difficulty']}): {f['question']}"):
+                    st.write(f"**Failure reason:** {f.get('failure_reason')}")
+                    if f.get("generated_sql"):
+                        st.code(f["generated_sql"], language="sql")
+                    if f.get("expected_sql"):
+                        st.caption("Expected SQL:")
+                        st.code(f["expected_sql"], language="sql")
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title="AI Text-to-SQL Copilot",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    st.title("AI Text-to-SQL Copilot")
+    st.caption("Schema-grounded, read-only PostgreSQL assistant with safety validation and verification.")
+
+    service = _get_service()
+    _render_sidebar(service)
+
+    tab_copilot, tab_history, tab_eval = st.tabs(
+        ["Copilot", "Query History", "Evaluation"]
+    )
+    with tab_copilot:
+        _render_copilot_tab(service)
+    with tab_history:
+        _render_history_tab(service)
+    with tab_eval:
+        _render_evaluation_tab()
+
+
+if __name__ == "__main__":
+    main()

@@ -11,5 +11,5 @@ openai>=1.50.0
 # Phase 5: SQL safety & AST validation
 sqlglot>=25.0.0
 
-# Later phases (intentionally deferred)
-# streamlit>=1.40.0
+# Phase 8: Streamlit frontend
+streamlit>=1.40.0
