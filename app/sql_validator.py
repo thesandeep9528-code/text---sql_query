@@ -120,23 +120,23 @@ def _is_select_only_root(node: exp.Expression) -> bool:
 
 
 def _apply_row_limit(root: exp.Expression, max_rows: int) -> str:
-    """Ensure the rendered PostgreSQL query cannot return more than max_rows."""
+    """Ensure the rendered PostgreSQL query is pretty-formatted and capped at max_rows."""
     if isinstance(root, exp.Select):
         limit_node = root.args.get("limit")
         if limit_node is not None and isinstance(limit_node.expression, exp.Literal):
             try:
                 existing_limit = int(limit_node.expression.this)
                 if 0 < existing_limit <= max_rows:
-                    return root.sql(dialect="postgres")
+                    return root.sql(dialect="postgres", pretty=True)
             except (TypeError, ValueError):
                 pass
         if limit_node is None:
             limited = root.copy()
             limited.set("limit", exp.Limit(expression=exp.Literal.number(max_rows)))
-            return limited.sql(dialect="postgres")
+            return limited.sql(dialect="postgres", pretty=True)
 
-    inner_sql = root.sql(dialect="postgres")
-    return f"SELECT * FROM ({inner_sql}) AS _copilot_limited LIMIT {max_rows}"
+    inner_sql = root.sql(dialect="postgres", pretty=True)
+    return f"SELECT *\nFROM (\n{inner_sql}\n) AS _copilot_limited\nLIMIT {max_rows}"
 
 
 class SQLValidator:
