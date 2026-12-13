@@ -54,41 +54,97 @@ def _render_sidebar(service: CopilotSessionService) -> None:
         st.header("Database Connection")
         st.caption("Connect with a non-superuser read-only PostgreSQL role.")
 
+        mode = st.radio(
+            "Connection Type",
+            options=["Local Database", "Remote Database"],
+            horizontal=True,
+            key="db_conn_mode",
+        )
+
         default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
         default_port = int(os.getenv("COMPANY_A_DB_PORT", "5432"))
         default_db = os.getenv("COMPANY_A_DB_NAME", "company_a_db")
         default_user = os.getenv("COMPANY_A_RO_DB_USER", "copilot_readonly")
-
-        host = st.text_input("Host", value=default_host, key="db_host")
-        port = st.number_input(
-            "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
-        )
-        db_choices = [
-            "shopsphere_db",
-            "food_delivery_db",
-            "saas_business_db",
-            "company_a_db",
-            "Custom...",
-        ]
-        default_idx = db_choices.index(default_db) if default_db in db_choices else 0
-        selected_db = st.selectbox("Database", options=db_choices, index=default_idx, key="db_select")
-        if selected_db == "Custom...":
-            database = st.text_input("Custom Database Name", value="", key="db_name_custom")
-        else:
-            database = selected_db
-        username = st.text_input("Username", value=default_user, key="db_user")
-        password = st.text_input("Password", value="", type="password", key="db_password")
         env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
+
         use_env_ro = False
-        if env_ro_pw and username.strip() == default_user:
-            use_env_ro = st.checkbox(
-                "Use .env read-only password",
-                value=True,
-                help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
+        sslmode: str | None = None
+        connect_timeout = 5
+
+        if mode == "Local Database":
+            host = st.text_input("Host", value=default_host, key="db_host")
+            port = st.number_input(
+                "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
+            )
+            db_choices = [
+                "shopsphere_db",
+                "food_delivery_db",
+                "saas_business_db",
+                "company_a_db",
+                "Custom...",
+            ]
+            default_idx = db_choices.index(default_db) if default_db in db_choices else 0
+            selected_db = st.selectbox("Database", options=db_choices, index=default_idx, key="db_select")
+            if selected_db == "Custom...":
+                database = st.text_input("Custom Database Name", value="", key="db_name_custom")
+            else:
+                database = selected_db
+            username = st.text_input("Username", value=default_user, key="db_user")
+            password = st.text_input("Password", value="", type="password", key="db_password")
+            if env_ro_pw and username.strip() == default_user:
+                use_env_ro = st.checkbox(
+                    "Use .env read-only password",
+                    value=True,
+                    help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
+                )
+        else:
+            host = st.text_input(
+                "Host / IP",
+                value="",
+                placeholder="e.g. db.example.com or 203.0.113.10",
+                key="remote_db_host",
+            )
+            port = st.number_input(
+                "Port", min_value=1, max_value=65535, value=5432, step=1, key="remote_db_port"
+            )
+            database = st.text_input(
+                "Database Name",
+                value="",
+                placeholder="e.g. analytics_prod",
+                key="remote_db_name",
+            )
+            username = st.text_input(
+                "Username",
+                value="",
+                placeholder="read-only PostgreSQL user",
+                key="remote_db_user",
+            )
+            password = st.text_input(
+                "Password",
+                value="",
+                type="password",
+                key="remote_db_password",
+            )
+            c_ssl, c_to = st.columns(2)
+            sslmode = c_ssl.selectbox(
+                "SSL Mode",
+                options=["require", "verify-full", "prefer", "disable"],
+                index=0,
+                key="remote_sslmode",
+            )
+            connect_timeout = int(
+                c_to.number_input(
+                    "Timeout (s)",
+                    min_value=2,
+                    max_value=60,
+                    value=10,
+                    step=1,
+                    key="remote_timeout",
+                )
             )
 
         col1, col2 = st.columns(2)
-        test_clicked = col1.button("Test", use_container_width=True)
+        test_clicked = col1.button("Test Connection", use_container_width=True)
         connect_clicked = col2.button(
             "Connect", type="primary", use_container_width=True
         )
@@ -102,6 +158,8 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                     database=database,
                     username=username,
                     password=resolved_password,
+                    connect_timeout=connect_timeout,
+                    sslmode=sslmode,
                 )
             except ValueError as exc:
                 st.error(str(exc))

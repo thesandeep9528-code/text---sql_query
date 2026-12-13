@@ -12,6 +12,9 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from app.config import DatabaseConfig
 
 
+VALID_SSL_MODES = frozenset({"disable", "allow", "prefer", "require", "verify-ca", "verify-full"})
+
+
 @dataclass(frozen=True)
 class ConnectionParams:
     """User-supplied PostgreSQL connection parameters."""
@@ -22,6 +25,7 @@ class ConnectionParams:
     username: str
     password: str = field(repr=False)
     connect_timeout: int = 5
+    sslmode: str | None = None
 
     def __post_init__(self) -> None:
         if not self.host or not self.host.strip():
@@ -34,6 +38,10 @@ class ConnectionParams:
             raise ValueError("Username is required.")
         if int(self.connect_timeout) <= 0:
             raise ValueError("Connection timeout must be positive.")
+        if self.sslmode is not None and self.sslmode.strip():
+            mode = self.sslmode.strip().lower()
+            if mode not in VALID_SSL_MODES:
+                raise ValueError(f"Unsupported sslmode '{self.sslmode}'.")
 
     @classmethod
     def from_database_config(
@@ -51,6 +59,9 @@ class ConnectionParams:
 
     def build_url(self) -> URL:
         """Build a SQLAlchemy URL using the psycopg v3 driver."""
+        query = {}
+        if self.sslmode and self.sslmode.strip():
+            query["sslmode"] = self.sslmode.strip().lower()
         return URL.create(
             drivername="postgresql+psycopg",
             username=self.username.strip(),
@@ -58,13 +69,15 @@ class ConnectionParams:
             host=self.host.strip(),
             port=int(self.port),
             database=self.database.strip(),
+            query=query,
         )
 
     def safe_summary(self) -> str:
         """Return a non-sensitive summary suitable for logs and UI."""
+        ssl_part = f" sslmode={self.sslmode.strip().lower()}" if self.sslmode and self.sslmode.strip() else ""
         return (
             f"host={self.host.strip()} port={int(self.port)} "
-            f"database={self.database.strip()} user={self.username.strip()}"
+            f"database={self.database.strip()} user={self.username.strip()}{ssl_part}"
         )
 
 
@@ -130,6 +143,20 @@ def classify_connection_error(
     """Map database connection exceptions to safe, actionable messages."""
     raw = str(exc).lower()
     target = f"{params.host.strip()}:{int(params.port)}/{params.database.strip()}"
+
+    if any(
+        token in raw
+        for token in (
+            "no pg_hba.conf entry",
+            "permission denied",
+            "insufficient privilege",
+        )
+    ):
+        return ConnectionTestResult(
+            success=False,
+            message=f"Access denied by PostgreSQL host rules or permissions on {target}. Verify pg_hba.conf allowlist and user privileges.",
+            error_category="permission_error",
+        )
 
     if any(
         token in raw
