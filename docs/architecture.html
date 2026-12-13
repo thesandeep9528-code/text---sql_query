@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Text-to-SQL Copilot — Interactive Architecture</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --btn: #2563eb;
+      --btn-hover: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+    .title-group p {
+      margin: 2px 0 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    button {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 11px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover {
+      border-color: var(--accent);
+      background: #172554;
+    }
+    button.primary {
+      background: var(--btn);
+      border-color: var(--btn);
+    }
+    button.primary:hover {
+      background: var(--btn-hover);
+    }
+    .status {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-left: 6px;
+      min-width: 115px;
+    }
+    #viewport {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      cursor: grab;
+      background-image: radial-gradient(#1e293b 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+    #viewport.dragging {
+      cursor: grabbing;
+    }
+    #stage {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: center center;
+      will-change: transform;
+      padding: 40px;
+    }
+    .mermaid {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-group">
+      <h1>AI Text-to-SQL Copilot — System Architecture</h1>
+      <p>Drag to pan • Scroll to zoom • Use controls to rotate, fit, or reset</p>
+    </div>
+    <div class="controls">
+      <button id="zoomIn" title="Zoom In">Zoom +</button>
+      <button id="zoomOut" title="Zoom Out">Zoom -</button>
+      <button id="rotateLeft" title="Rotate Left 15°">Rotate Left ↺</button>
+      <button id="rotateRight" title="Rotate Right 15°">Rotate Right ↻</button>
+      <button id="fitScreen" class="primary" title="Fit diagram to screen">Fit to Screen</button>
+      <button id="resetView" title="Reset zoom, rotation, and position">Reset View</button>
+      <span class="status" id="statusLabel">100% | 0°</span>
+    </div>
+  </header>
+
+  <main id="viewport">
+    <div id="stage">
+      <div class="mermaid" id="diagram">
+flowchart TD
+    U["User (Business Question / Follow-up)"] --> UI["Streamlit UI (streamlit_app.py)"]
+    UI --> CS["CopilotSessionService (app/copilot_service.py)"]
+    CS --> CM["DynamicDatabaseManager (app/connection_manager.py)"]
+    CM -->|"Local / Remote SSL + Read-Only Role"| PG[("PostgreSQL Databases: company_a_db, shopsphere_db, food_delivery_db, saas_business_db")]
+    CM -->|"Tables, Columns, PKs, FKs, CHECK Constraints"| SD["Schema Discovery Snapshot"]
+    SD --> AD["AmbiguityDetector & ConversationCopilot (app/ambiguity_detector.py, app/conversation_manager.py)"]
+    AD -->|"Ambiguous"| CLAR["Clarification Questions (Tick-mark UI)"]
+    CLAR --> U
+    AD -->|"Clear / Resolved Intent"| SG["OpenAI SQLGenerator (app/sql_generator.py)"]
+    SG -->|"PostgreSQL SQL + Explanation"| SV["SQLValidator (app/sql_validator.py - SQLGlot AST)"]
+    SV -->|"Blocked (DDL/DML/Comments/Multi-Stmt)"| ERR["Safe Rejection Message"]
+    SV -->|"Validated Read-Only SELECT + LIMIT"| QE["QueryExecutor (app/query_executor.py)"]
+    QE -->|"SET LOCAL TRANSACTION READ ONLY + Timeout"| PG
+    PG -->|"Rows / Error"| AV["AnswerVerifier (app/answer_verifier.py)"]
+    AV -->|"Execution Error / Structural Defect (max 2 retries)"| SV
+    AV -->|"Checks Passed / Warning + Result Table"| UI
+    EV["BenchmarkEvaluator (app/evaluator.py, benchmarks/, scripts/run_benchmark.py)"] -->|"32-Case Suite"| CS
+    EV -->|"JSON & CSV Reports"| UI
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: "default",
+      securityLevel: "loose",
+      flowchart: { useMaxWidth: false, htmlLabels: true, curve: "basis" }
+    });
+
+    const viewport = document.getElementById("viewport");
+    const stage = document.getElementById("stage");
+    const statusLabel = document.getElementById("statusLabel");
+
+    let scale = 1;
+    let rotation = 0;
+    let translateX = 0;
+    let translateY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+
+    function applyTransform() {
+      stage.style.transform =
+        `translate(${translateX}px, ${translateY}px) rotate(${rotation}deg) scale(${scale})`;
+      statusLabel.textContent = `${Math.round(scale * 100)}% | ${rotation}°`;
+    }
+
+    function fitToScreen() {
+      const vpRect = viewport.getBoundingClientRect();
+      const prevTransform = stage.style.transform;
+      stage.style.transform = "none";
+      const stRect = stage.getBoundingClientRect();
+      stage.style.transform = prevTransform;
+
+      if (!stRect.width || !stRect.height) return;
+      const pad = 40;
+      const sx = (vpRect.width - pad) / stRect.width;
+      const sy = (vpRect.height - pad) / stRect.height;
+      scale = Math.max(0.2, Math.min(1.5, Math.min(sx, sy)));
+      rotation = 0;
+      translateX = (vpRect.width - stRect.width) / 2;
+      translateY = (vpRect.height - stRect.height) / 2;
+      applyTransform();
+    }
+
+    function resetView() {
+      rotation = 0;
+      fitToScreen();
+    }
+
+    document.getElementById("zoomIn").addEventListener("click", () => {
+      scale = Math.min(3.5, scale * 1.15);
+      applyTransform();
+    });
+    document.getElementById("zoomOut").addEventListener("click", () => {
+      scale = Math.max(0.2, scale / 1.15);
+      applyTransform();
+    });
+    document.getElementById("rotateLeft").addEventListener("click", () => {
+      rotation -= 15;
+      applyTransform();
+    });
+    document.getElementById("rotateRight").addEventListener("click", () => {
+      rotation += 15;
+      applyTransform();
+    });
+    document.getElementById("fitScreen").addEventListener("click", fitToScreen);
+    document.getElementById("resetView").addEventListener("click", resetView);
+
+    viewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      scale = Math.max(0.2, Math.min(3.5, scale * factor));
+      applyTransform();
+    }, { passive: false });
+
+    viewport.addEventListener("pointerdown", (e) => {
+      isDragging = true;
+      dragStartX = e.clientX - translateX;
+      dragStartY = e.clientY - translateY;
+      viewport.classList.add("dragging");
+      viewport.setPointerCapture(e.pointerId);
+    });
+
+    viewport.addEventListener("pointermove", (e) => {
+      if (!isDragging) return;
+      translateX = e.clientX - dragStartX;
+      translateY = e.clientY - dragStartY;
+      applyTransform();
+    });
+
+    viewport.addEventListener("pointerup", (e) => {
+      isDragging = false;
+      viewport.classList.remove("dragging");
+      viewport.releasePointerCapture(e.pointerId);
+    });
+
+    await mermaid.run({ querySelector: ".mermaid" });
+    fitToScreen();
+    window.addEventListener("resize", fitToScreen);
+  </script>
+</body>
+</html>
