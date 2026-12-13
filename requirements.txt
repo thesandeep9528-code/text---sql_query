@@ -1,0 +1,10 @@
+# Phase 1: Database foundation
+SQLAlchemy>=2.0.0
+psycopg[binary]>=3.2.0
+python-dotenv>=1.0.0
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# Later phases (intentionally deferred)
+# streamlit>=1.40.0
+# openai>=1.50.0
