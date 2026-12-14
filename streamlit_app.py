@@ -1,4 +1,4 @@
-"""AI Text-to-SQL Copilot — Streamlit Frontend (Premium Light Theme Redesign)."""
+"""AI Text-to-SQL Copilot — Streamlit Frontend (Professional Redesign)."""
 
 from __future__ import annotations
 
@@ -73,13 +73,11 @@ def _render_toasts() -> None:
         key = f"_toast_{toast_type}"
         if key in st.session_state and st.session_state[key]:
             for msg in st.session_state[key]:
-                getattr(st, f"toast")(msg, icon="✓" if toast_type == "success" else "✕" if toast_type == "error" else "⚠" if toast_type == "warning" else "ℹ")
+                getattr(st, f"toast")(msg, icon="✅" if toast_type == "success" else "❌" if toast_type == "error" else "⚠️" if toast_type == "warning" else "ℹ️")
             st.session_state[key] = []
 
 
 def _render_login() -> None:
-    expected_user, expected_password = _expected_login_credentials()
-
     st.markdown("""
         <style>
         .login-container {
@@ -90,45 +88,47 @@ def _render_login() -> None:
         }
         .login-card {
             background: #ffffff;
-            border: 1px solid #e2e8f0;
+            border: 1px solid #e5e7eb;
             border-radius: 12px;
             padding: 40px 48px;
             width: 100%;
             max-width: 400px;
-            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.05), 0 2px 4px -2px rgb(0 0 0 / 0.03);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
         }
         .login-title {
             font-size: 24px;
             font-weight: 600;
-            color: #0f172a;
+            color: #111827;
             margin-bottom: 8px;
             text-align: center;
         }
         .login-subtitle {
             font-size: 14px;
-            color: #64748b;
+            color: #6b7280;
             text-align: center;
             margin-bottom: 32px;
         }
         .demo-credentials {
-            background: #f8fafc;
-            border: 1px solid #e2e8f0;
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
             border-radius: 8px;
             padding: 16px;
             margin-bottom: 24px;
             font-size: 13px;
         }
         .demo-credentials strong {
-            color: #334155;
+            color: #374151;
         }
         .demo-credentials code {
-            background: #e2e8f0;
+            background: #e5e7eb;
             padding: 2px 6px;
             border-radius: 4px;
             font-size: 12px;
         }
         </style>
     """, unsafe_allow_html=True)
+
+    expected_user, expected_password = _expected_login_credentials()
 
     st.markdown(f"""
         <div class="login-container">
@@ -187,27 +187,39 @@ def _render_schema_sidebar(schema: DatabaseSchema) -> None:
                     )
 
 
-def _render_database_connection_dialog(service: CopilotSessionService) -> None:
-    """Render database connection as a dialog/modal."""
-    default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
-    default_port = int(os.getenv("COMPANY_A_DB_PORT", "5432"))
-    default_db = os.getenv("COMPANY_A_DB_NAME", "company_a_db")
-    default_user = os.getenv("COMPANY_A_RO_DB_USER", "copilot_readonly")
-    env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
-
-    with st.dialog("Connect to Database", width="large"):
-        st.markdown("""
-            <div style="font-size: 13px; color: #64748b; margin-bottom: 16px;">
-                Connect with a read-only PostgreSQL role.
+def _render_sidebar(service: CopilotSessionService) -> None:
+    with st.sidebar:
+        st.markdown(f"""
+            <div style="padding: 8px 0 16px 0; border-bottom: 1px solid #e5e7eb; margin-bottom: 16px;">
+                <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em;">User</div>
+                <div style="font-size: 14px; color: #111827; font-weight: 500;">{st.session_state.get('auth_username', '')}</div>
             </div>
         """, unsafe_allow_html=True)
+
+        if st.button("Sign Out", use_container_width=True, key="logout_button"):
+            _logout()
+
+        st.markdown("""
+            <div style="margin-top: 24px;">
+                <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">Database Connection</div>
+            </div>
+        """, unsafe_allow_html=True)
+
+        st.caption("Connect with a read-only PostgreSQL role.")
 
         mode = st.radio(
             "Connection Type",
             options=["Local Database", "Remote Database"],
             horizontal=True,
-            key="db_conn_mode_dialog",
+            key="db_conn_mode",
+            label_visibility="collapsed",
         )
+
+        default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
+        default_port = int(os.getenv("COMPANY_A_DB_PORT", "5432"))
+        default_db = os.getenv("COMPANY_A_DB_NAME", "company_a_db")
+        default_user = os.getenv("COMPANY_A_RO_DB_USER", "copilot_readonly")
+        env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
 
         use_env_ro = False
         use_url_pw = False
@@ -216,9 +228,10 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
         connect_timeout = 5
 
         if mode == "Local Database":
-            host = st.text_input("Host", value=default_host, key="db_host_dialog")
+            st.markdown('<div style="margin-top: 12px;"></div>', unsafe_allow_html=True)
+            host = st.text_input("Host", value=default_host, key="db_host")
             port = st.number_input(
-                "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port_dialog"
+                "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
             )
             db_choices = [
                 "shopsphere_db",
@@ -228,19 +241,18 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
                 "Custom...",
             ]
             default_idx = db_choices.index(default_db) if default_db in db_choices else 0
-            selected_db = st.selectbox("Database", options=db_choices, index=default_idx, key="db_select_dialog")
+            selected_db = st.selectbox("Database", options=db_choices, index=default_idx, key="db_select")
             if selected_db == "Custom...":
-                database = st.text_input("Custom Database Name", value="", key="db_name_custom_dialog")
+                database = st.text_input("Custom Database Name", value="", key="db_name_custom")
             else:
                 database = selected_db
-            username = st.text_input("Username", value=default_user, key="db_user_dialog")
-            password = st.text_input("Password", value="", type="password", key="db_password_dialog")
+            username = st.text_input("Username", value=default_user, key="db_user")
+            password = st.text_input("Password", value="", type="password", key="db_password")
             if env_ro_pw and username.strip() == default_user:
                 use_env_ro = st.checkbox(
                     "Use .env read-only password",
                     value=True,
                     help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
-                    key="use_env_ro_dialog",
                 )
         else:
             url_params: ConnectionParams | None = None
@@ -259,11 +271,12 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
             remote_default_host = (
                 url_params.host if url_params else os.getenv("REMOTE_DB_HOST", "")
             )
+            st.markdown('<div style="margin-top: 12px;"></div>', unsafe_allow_html=True)
             host = st.text_input(
                 "Host / IP",
                 value=remote_default_host,
                 placeholder="e.g. ep-xxx.aws.neon.tech",
-                key="remote_db_host_dialog",
+                key="remote_db_host",
             )
             port = st.number_input(
                 "Port",
@@ -271,7 +284,7 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
                 max_value=65535,
                 value=url_params.port if url_params else 5432,
                 step=1,
-                key="remote_db_port_dialog",
+                key="remote_db_port",
             )
             remote_db_choices = [
                 "shopsphere_db",
@@ -292,14 +305,14 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
                 "Database Name",
                 options=remote_db_choices,
                 index=remote_default_idx,
-                key="remote_db_select_dialog",
+                key="remote_db_select",
             )
             if selected_remote_db == "Custom...":
                 database = st.text_input(
                     "Custom Database Name",
                     value="",
                     placeholder="e.g. food_delivery_db",
-                    key="remote_db_name_dialog",
+                    key="remote_db_name",
                 )
             else:
                 database = selected_remote_db
@@ -317,26 +330,26 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
                     else (default_user if env_ro_pw else "")
                 ),
                 placeholder="read-only PostgreSQL user",
-                key="remote_db_user_dialog",
+                key="remote_db_user",
             )
             password = st.text_input(
                 "Password",
                 value="",
                 type="password",
-                key="remote_db_password_dialog",
+                key="remote_db_password",
             )
             if url_pw and username.strip() == (url_params.username if url_params else ""):
                 use_url_pw = st.checkbox(
                     "Use password from DATABASE_URL (secrets)",
                     value=True,
-                    key="remote_use_url_pw_dialog",
+                    key="remote_use_url_pw",
                     help="Reads the password from the DATABASE_URL secret on the server without exposing it in the browser.",
                 )
             if env_ro_pw and username.strip() == default_user:
                 use_env_ro = st.checkbox(
                     "Use Secrets / .env read-only password",
                     value=True,
-                    key="remote_use_env_ro_dialog",
+                    key="remote_use_env_ro",
                     help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
                 )
             c_ssl, c_to = st.columns(2)
@@ -344,7 +357,7 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
                 "SSL Mode",
                 options=["require", "verify-full", "prefer", "disable"],
                 index=0,
-                key="remote_sslmode_dialog",
+                key="remote_sslmode",
             )
             connect_timeout = int(
                 c_to.number_input(
@@ -353,17 +366,14 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
                     max_value=60,
                     value=10,
                     step=1,
-                    key="remote_timeout_dialog",
+                    key="remote_timeout",
                 )
             )
 
         st.markdown('<div style="margin-top: 16px;"></div>', unsafe_allow_html=True)
-        col1, col2, col3 = st.columns([1, 1, 2])
+        col1, col2 = st.columns(2)
         test_clicked = col1.button("Test Connection", use_container_width=True)
         connect_clicked = col2.button("Connect", type="primary", use_container_width=True)
-        if col3.button("Cancel", use_container_width=True):
-            st.session_state["show_db_dialog"] = False
-            st.rerun()
 
         if test_clicked or connect_clicked:
             resolved_password = (
@@ -396,84 +406,44 @@ def _render_database_connection_dialog(service: CopilotSessionService) -> None:
                         res = service.connect_database(params)
                     if res.success:
                         _show_toast(res.message, "success")
-                        st.session_state["show_db_dialog"] = False
-                        st.rerun()
                     else:
                         _show_toast(res.message, "error")
 
-
-def _render_sidebar(service: CopilotSessionService) -> None:
-    with st.sidebar:
-        # Branding
-        st.markdown("""
-        <div style="padding: 16px 0 8px 0; border-bottom: 1px solid #e2e8f0; margin-bottom: 24px;">
-            <div style="font-size: 20px; font-weight: 700; color: #0f172a; letter-spacing: -0.02em;">InsightDB</div>
-            <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin-top: 4px;">Text-to-SQL</div>
-        </div>
-        """, unsafe_allow_html=True)
-
-        # Navigation
-        nav_items = [
-            ("New Query", "nav_query"),
-            ("Chat History", "nav_history"),
-            ("Evaluation", "nav_eval"),
-        ]
-        current_page = st.session_state.get("current_page", "query")
-        for label, key in nav_items:
-            is_active = (key == f"nav_{current_page}")
-            if st.button(label, key=f"sidebar_{key}", use_container_width=True, type="primary" if is_active else "secondary"):
-                st.session_state["current_page"] = key.replace("nav_", "")
-                st.rerun()
-
-        st.markdown('<div style="margin-top: 24px;"></div>', unsafe_allow_html=True)
-
-        # Database selector
-        st.markdown("""
-        <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 8px; font-weight: 600;">Database</div>
-        """, unsafe_allow_html=True)
-
         if service.is_connected:
-            db_name = service.current_database or "Unknown"
-            st.markdown(f"""
-            <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; margin-bottom: 12px;">
-                <div style="width: 8px; height: 8px; background: #059669; border-radius: 50%;"></div>
-                <div style="font-size: 13px; font-weight: 500; color: #166534;">{db_name}</div>
-            </div>
-            """, unsafe_allow_html=True)
-            if st.button("Change Database", key="sidebar_change_db", use_container_width=True):
-                st.session_state["show_db_dialog"] = True
-                st.rerun()
-            if st.button("Disconnect", key="sidebar_disconnect", use_container_width=True):
+            st.markdown("""
+                <div style="margin-top: 16px; padding: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;">
+                    <div style="font-size: 12px; color: #166534; font-weight: 500;">Connected</div>
+                    <div style="font-size: 13px; color: #166534; font-family: monospace; margin-top: 4px;">{summary}</div>
+                </div>
+            """.format(summary=service.current_connection_summary), unsafe_allow_html=True)
+
+            c_disc, c_clr = st.columns(2)
+            if c_disc.button("Disconnect", use_container_width=True):
                 service.disconnect_database()
                 st.rerun()
-        else:
-            st.markdown("""
-            <div style="padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 12px;">
-                <div style="font-size: 13px; color: #64748b;">Not connected</div>
-            </div>
-            """, unsafe_allow_html=True)
-            if st.button("Connect Database", key="sidebar_connect_db", use_container_width=True, type="primary"):
-                st.session_state["show_db_dialog"] = True
+            if c_clr.button("Reset Chat", use_container_width=True):
+                service.clear_conversation()
                 st.rerun()
 
-        st.markdown('<div style="margin-top: 24px;"></div>', unsafe_allow_html=True)
-
-        # Schema viewer (collapsed by default)
-        if service.is_connected and service.current_schema is not None:
-            with st.expander("Schema", expanded=False):
+            if service.current_schema is not None:
+                st.markdown('<div style="margin-top: 20px;"></div>', unsafe_allow_html=True)
+                st.markdown("""
+                    <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">Schema</div>
+                """, unsafe_allow_html=True)
+                if not service.current_schema.tables:
+                    st.warning(
+                        f"Database '{service.current_database}' has no tables. "
+                        "On Neon, do not use the default 'neondb' database — connect to a "
+                        "seeded database: company_a_db, food_delivery_db, shopsphere_db "
+                        "or saas_business_db."
+                    )
                 _render_schema_sidebar(service.current_schema)
-
-        st.markdown('<div style="margin-top: 24px;"></div>', unsafe_allow_html=True)
-
-        # User info and logout
-        st.markdown(f"""
-        <div style="padding: 12px 0; border-top: 1px solid #e2e8f0;">
-            <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 4px;">Account</div>
-            <div style="font-size: 13px; color: #0f172a; font-weight: 500;">{st.session_state.get('auth_username', '')}</div>
-        </div>
-        """, unsafe_allow_html=True)
-        if st.button("Sign Out", key="sidebar_logout", use_container_width=True):
-            _logout()
+        else:
+            st.markdown("""
+                <div style="margin-top: 16px; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px;">
+                    <div style="font-size: 13px; color: #6b7280;">Not connected to any database</div>
+                </div>
+            """, unsafe_allow_html=True)
 
 
 def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
@@ -531,7 +501,7 @@ def _render_response_card(
 ) -> None:
     if resp.resolved_question and resp.resolved_question != resp.user_question:
         st.markdown(f"""
-            <div style="font-size: 13px; color: #059669; margin-bottom: 12px; padding: 10px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px;">
+            <div style="font-size: 13px; color: #059669; margin-bottom: 8px; padding: 8px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px;">
                 Resolved intent ({resp.intent_type}): {resp.resolved_question}
             </div>
         """, unsafe_allow_html=True)
@@ -601,9 +571,9 @@ def _render_response_card(
 
     if resp.assumptions:
         st.markdown(f"""
-        <div style="font-size: 12px; color: #64748b; margin-top: 8px; padding: 8px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">
-            Assumptions: {"; ".join(resp.assumptions)}
-        </div>
+            <div style="font-size: 12px; color: #6b7280; margin-top: 8px; padding: 8px 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px;">
+                Assumptions: {"; ".join(resp.assumptions)}
+            </div>
         """, unsafe_allow_html=True)
 
     report = resp.verification_report
@@ -620,7 +590,7 @@ def _render_response_card(
                 st.dataframe(df, hide_index=True, use_container_width=True)
             else:
                 st.markdown("""
-                    <div style="font-size: 13px; color: #64748b; padding: 16px; text-align: center; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;">
+                    <div style="font-size: 13px; color: #6b7280; padding: 16px; text-align: center; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px;">
                         Query executed successfully — returned 0 rows
                     </div>
                 """, unsafe_allow_html=True)
@@ -650,51 +620,15 @@ def _render_response_card(
         """, unsafe_allow_html=True)
 
 
-def _render_query_page(service: CopilotSessionService) -> None:
-    # Top bar: connection indicator
-    if service.is_connected:
-        db_name = service.current_database or "Unknown"
-        st.markdown(f"""
-        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 24px; padding: 10px 16px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;">
-            <div style="width: 8px; height: 8px; background: #059669; border-radius: 50%;"></div>
-            <div style="font-size: 13px; font-weight: 500; color: #166534;">{db_name}</div>
-        </div>
-        """, unsafe_allow_html=True)
-
-    # Page header
-    st.markdown("""
-        <div style="margin-bottom: 24px;">
-            <h1 style="font-size: 28px; font-weight: 700; color: #0f172a; letter-spacing: -0.02em; margin: 0;">Ask your database</h1>
-            <p style="font-size: 15px; color: #64748b; margin: 8px 0 0 0;">Ask questions in natural language. Get accurate SQL and results instantly.</p>
-        </div>
-    """, unsafe_allow_html=True)
-
+def _render_copilot_tab(service: CopilotSessionService) -> None:
     if not service.is_connected:
         st.markdown("""
-            <div style="padding: 48px 32px; text-align: center; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 24px;">
-                <div style="font-size: 18px; font-weight: 600; color: #0f172a; margin-bottom: 8px;">Connect to a database to begin</div>
-                <div style="font-size: 14px; color: #64748b; margin-bottom: 24px;">Use the sidebar to configure and connect to a PostgreSQL database. Once connected, you can ask business questions in natural language.</div>
+            <div style="padding: 48px 24px; text-align: center; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; margin-bottom: 24px;">
+                <div style="font-size: 18px; font-weight: 600; color: #111827; margin-bottom: 8px;">Connect to a database to begin</div>
+                <div style="font-size: 14px; color: #6b7280;">Use the sidebar to configure and connect to a PostgreSQL database. Once connected, you can ask business questions in natural language.</div>
             </div>
         """, unsafe_allow_html=True)
 
-    # Sample questions (only show when connected and no chat history)
-    if service.is_connected and not service.chat_log:
-        st.markdown("**Try one of these questions:**")
-        sample_questions = [
-            "Show top 5 customers by revenue for paid orders",
-            "List all products with their categories and stock levels",
-            "What is the average order value by month for 2026?",
-            "Find customers who haven't placed an order in 90 days",
-        ]
-        cols = st.columns(2)
-        for i, q in enumerate(sample_questions):
-            with cols[i % 2]:
-                if st.button(q, key=f"sample_q_{i}", use_container_width=True):
-                    with st.spinner("Analyzing question, validating SQL, and executing safely..."):
-                        service.ask(q)
-                    st.rerun()
-
-    # Chat history
     total_turns = len(service.chat_log)
     for idx, entry in enumerate(service.chat_log):
         with st.chat_message("user"):
@@ -707,8 +641,8 @@ def _render_query_page(service: CopilotSessionService) -> None:
                 turn_idx=idx,
             )
 
-    # Query input form
     with st.form("query_form", clear_on_submit=True):
+        st.markdown('<div style="margin-bottom: 8px;"></div>', unsafe_allow_html=True)
         question = st.text_input(
             "Ask a business question",
             placeholder="e.g. Show top 5 customers by revenue for paid orders",
@@ -725,19 +659,16 @@ def _render_query_page(service: CopilotSessionService) -> None:
         st.rerun()
 
 
-def _render_history_page(service: CopilotSessionService) -> None:
+def _render_history_tab(service: CopilotSessionService) -> None:
     st.markdown("""
-        <div style="margin-bottom: 24px;">
-            <h1 style="font-size: 28px; font-weight: 700; color: #0f172a; letter-spacing: -0.02em; margin: 0;">Chat History</h1>
-            <p style="font-size: 15px; color: #64748b; margin: 8px 0 0 0;">Review your previous queries and results.</p>
-        </div>
+        <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px;">Session Query History</div>
     """, unsafe_allow_html=True)
 
     if not service.history:
         st.markdown("""
-            <div style="padding: 48px 32px; text-align: center; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
-                <div style="font-size: 16px; font-weight: 500; color: #334155; margin-bottom: 4px;">No queries yet</div>
-                <div style="font-size: 13px; color: #64748b;">Run queries in the New Query tab to see history here.</div>
+            <div style="padding: 48px 24px; text-align: center; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px;">
+                <div style="font-size: 16px; font-weight: 500; color: #374151; margin-bottom: 4px;">No queries yet</div>
+                <div style="font-size: 13px; color: #6b7280;">Run queries in the Copilot tab to see history here.</div>
             </div>
         """, unsafe_allow_html=True)
         return
@@ -757,7 +688,7 @@ def _render_history_page(service: CopilotSessionService) -> None:
 
     st.markdown('<div style="margin-top: 24px;"></div>', unsafe_allow_html=True)
     st.markdown("""
-        <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 12px; font-weight: 600;">Query Details</div>
+        <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px;">Query Details</div>
     """, unsafe_allow_html=True)
 
     for idx, h in enumerate(service.history, start=1):
@@ -773,17 +704,14 @@ def _render_history_page(service: CopilotSessionService) -> None:
                     """, unsafe_allow_html=True)
 
 
-def _render_evaluation_page() -> None:
+def _render_evaluation_tab() -> None:
     st.markdown("""
-        <div style="margin-bottom: 24px;">
-            <h1 style="font-size: 28px; font-weight: 700; color: #0f172a; letter-spacing: -0.02em; margin: 0;">Evaluation</h1>
-            <p style="font-size: 15px; color: #64748b; margin: 8px 0 0 0;">Benchmark results and model performance metrics.</p>
-        </div>
+        <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px;">Benchmark Evaluation</div>
     """, unsafe_allow_html=True)
 
     if not REPORT_JSON_PATH.exists():
         st.markdown("""
-            <div style="padding: 48px 32px; text-align: center; background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px;">
+            <div style="padding: 48px 24px; text-align: center; background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px;">
                 <div style="font-size: 16px; font-weight: 500; color: #92400e; margin-bottom: 8px;">No benchmark report found</div>
                 <div style="font-size: 13px; color: #92400e;">Run <code style="background: #fde68a; padding: 2px 6px; border-radius: 4px;">python scripts/run_benchmark.py</code> to generate evaluation metrics.</div>
             </div>
@@ -806,7 +734,7 @@ def _render_evaluation_page() -> None:
     diff_metrics = data.get("difficulty_metrics", {})
     if diff_metrics:
         st.markdown("""
-            <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin: 24px 0 12px 0; font-weight: 600;">Difficulty Breakdown</div>
+            <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin: 24px 0 12px 0;">Difficulty Breakdown</div>
         """, unsafe_allow_html=True)
         diff_rows = [
             {
@@ -823,7 +751,7 @@ def _render_evaluation_page() -> None:
     results = data.get("results", [])
     if results:
         st.markdown("""
-            <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin: 24px 0 12px 0; font-weight: 600;">Benchmark Cases</div>
+            <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin: 24px 0 12px 0;">Benchmark Cases</div>
         """, unsafe_allow_html=True)
         case_rows = [
             {
@@ -843,7 +771,7 @@ def _render_evaluation_page() -> None:
         failed = [r for r in results if not r["passed"]]
         if failed:
             st.markdown("""
-                <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.1em; margin: 24px 0 12px 0; font-weight: 600;">Failed Cases Detail</div>
+                <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin: 24px 0 12px 0;">Failed Cases Detail</div>
             """, unsafe_allow_html=True)
             for f in failed:
                 with st.expander(f"{f['test_id']} ({f['difficulty']}): {f['question']}"):
@@ -856,31 +784,38 @@ def _render_evaluation_page() -> None:
 
 
 def _inject_custom_css() -> None:
-    """Inject premium light theme styling."""
+    """Inject professional enterprise SaaS styling."""
     st.markdown("""
         <style>
         /* ===== CSS Custom Properties ===== */
         :root {
-            --color-primary: #2563eb;
-            --color-primary-hover: #1d4ed8;
+            --color-primary: #1d4ed8;
+            --color-primary-hover: #1e40af;
             --color-primary-light: #eff6ff;
             --color-success: #059669;
             --color-success-light: #f0fdf4;
+            --color-warning: #d97706;
+            --color-warning-light: #fffbeb;
             --color-error: #dc2626;
             --color-error-light: #fef2f2;
-            --color-border: #e2e8f0;
-            --color-border-strong: #cbd5e1;
+            --color-border: #e5e7eb;
+            --color-border-strong: #d1d5db;
             --color-bg: #ffffff;
-            --color-bg-secondary: #f8fafc;
-            --color-bg-tertiary: #f1f5f9;
-            --color-text: #0f172a;
-            --color-text-secondary: #475569;
-            --color-text-muted: #94a3b8;
-            --radius-md: 8px;
-            --radius-lg: 12px;
-            --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-            --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-            --transition: 150ms ease;
+            --color-bg-secondary: #f9fafb;
+            --color-bg-tertiary: #f3f4f6;
+            --color-text: #111827;
+            --color-text-secondary: #374151;
+            --color-text-muted: #6b7280;
+            --color-text-disabled: #9ca3af;
+            --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+            --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
+            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.03);
+            --radius-sm: 4px;
+            --radius-md: 6px;
+            --radius-lg: 8px;
+            --radius-xl: 12px;
+            --transition-fast: 150ms ease;
+            --transition-normal: 200ms ease;
         }
 
         /* ===== Global Typography ===== */
@@ -895,16 +830,12 @@ def _inject_custom_css() -> None:
         .main .block-container {
             padding-top: 24px;
             padding-bottom: 32px;
-            max-width: 1000px;
+            max-width: 1200px;
         }
 
         .main {
             background: var(--color-bg);
         }
-
-        /* Hide Streamlit default chrome */
-        header[data-testid="stHeader"] { display: none !important; }
-        footer { display: none !important; }
 
         /* ===== Headings ===== */
         h1 {
@@ -937,9 +868,8 @@ def _inject_custom_css() -> None:
 
         /* ===== Sidebar ===== */
         section[data-testid="stSidebar"] {
-            background: var(--color-bg-secondary) !important;
-            border-right: 1px solid var(--color-border) !important;
-            width: 260px !important;
+            background: var(--color-bg);
+            border-right: 1px solid var(--color-border);
         }
 
         section[data-testid="stSidebar"] > div {
@@ -951,36 +881,29 @@ def _inject_custom_css() -> None:
             border-radius: var(--radius-md) !important;
             font-weight: 500 !important;
             font-size: 13px !important;
-            height: 38px !important;
-            padding: 0 16px !important;
-            transition: all var(--transition) !important;
-            border: 1px solid var(--color-border) !important;
-            background: var(--color-bg) !important;
-            color: var(--color-text-secondary) !important;
-            width: 100% !important;
-            justify-content: flex-start !important;
+            height: 36px !important;
+            transition: all var(--transition-fast) !important;
         }
 
         section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
             background: var(--color-primary) !important;
             border-color: var(--color-primary) !important;
-            color: white !important;
         }
 
-        section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover:not(:disabled) {
+        section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
             background: var(--color-primary-hover) !important;
             border-color: var(--color-primary-hover) !important;
         }
 
-        section[data-testid="stSidebar"] .stButton > button:not([kind="primary"]):hover:not(:disabled) {
-            background: var(--color-bg-tertiary) !important;
-            border-color: var(--color-border-strong) !important;
-            color: var(--color-text) !important;
+        section[data-testid="stSidebar"] .stButton > button:not([kind="primary"]) {
+            background: var(--color-bg) !important;
+            border: 1px solid var(--color-border) !important;
+            color: var(--color-text-secondary) !important;
         }
 
-        section[data-testid="stSidebar"] .stButton > button:focus-visible {
-            outline: none !important;
-            box-shadow: 0 0 0 3px var(--color-primary-light) !important;
+        section[data-testid="stSidebar"] .stButton > button:not([kind="primary"]):hover {
+            background: var(--color-bg-secondary) !important;
+            border-color: var(--color-border-strong) !important;
         }
 
         section[data-testid="stSidebar"] .stTextInput > div > div > input,
@@ -991,7 +914,7 @@ def _inject_custom_css() -> None:
             background: var(--color-bg) !important;
             font-size: 13px !important;
             height: 36px !important;
-            transition: all var(--transition) !important;
+            transition: all var(--transition-fast) !important;
         }
 
         section[data-testid="stSidebar"] .stTextInput > div > div > input:focus,
@@ -1018,7 +941,7 @@ def _inject_custom_css() -> None:
             border-radius: var(--radius-md) !important;
             border: 1px solid var(--color-border) !important;
             background: var(--color-bg) !important;
-            transition: all var(--transition) !important;
+            transition: all var(--transition-fast) !important;
         }
 
         section[data-testid="stSidebar"] .stRadio > div > label[data-selected="true"] {
@@ -1055,9 +978,9 @@ def _inject_custom_css() -> None:
             border-radius: var(--radius-md) !important;
             font-weight: 500 !important;
             font-size: 13px !important;
-            height: 42px !important;
-            padding: 0 20px !important;
-            transition: all var(--transition) !important;
+            height: 38px !important;
+            padding: 0 16px !important;
+            transition: all var(--transition-fast) !important;
         }
 
         .stButton > button[kind="primary"] {
@@ -1074,7 +997,7 @@ def _inject_custom_css() -> None:
         .stButton > button[kind="primary"]:disabled {
             background: var(--color-bg-tertiary) !important;
             border-color: var(--color-border) !important;
-            color: var(--color-text-muted) !important;
+            color: var(--color-text-disabled) !important;
         }
 
         .stButton > button:not([kind="primary"]) {
@@ -1107,8 +1030,8 @@ def _inject_custom_css() -> None:
             border: 1px solid var(--color-border) !important;
             background: var(--color-bg) !important;
             font-size: 14px !important;
-            height: 44px !important;
-            transition: all var(--transition) !important;
+            height: 42px !important;
+            transition: all var(--transition-fast) !important;
         }
 
         .stTextInput > div > div > input:focus,
@@ -1251,14 +1174,34 @@ def _inject_custom_css() -> None:
             color: var(--color-text) !important;
         }
 
-        /* ===== Dialog ===== */
-        [data-testid="stDialog"] {
-            border-radius: var(--radius-lg) !important;
+        /* ===== Tabs ===== */
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 4px !important;
+            background: var(--color-bg-secondary) !important;
+            padding: 4px !important;
+            border-radius: var(--radius-md) !important;
+            border: 1px solid var(--color-border) !important;
         }
 
-        [data-testid="stDialog"] > div:first-child {
+        .stTabs [data-baseweb="tab"] {
+            font-size: 13px !important;
+            font-weight: 500 !important;
+            color: var(--color-text-muted) !important;
+            padding: 10px 20px !important;
+            border-radius: var(--radius-sm) !important;
+            background: transparent !important;
+            transition: all var(--transition-fast) !important;
+        }
+
+        .stTabs [data-baseweb="tab"][aria-selected="true"] {
             background: var(--color-bg) !important;
-            border-radius: var(--radius-lg) !important;
+            color: var(--color-primary) !important;
+            box-shadow: var(--shadow-sm) !important;
+        }
+
+        .stTabs [data-baseweb="tab"]:hover:not([aria-selected="true"]) {
+            color: var(--color-text-secondary) !important;
+            background: var(--color-bg) !important;
         }
 
         /* ===== Spinner ===== */
@@ -1314,7 +1257,7 @@ def _inject_custom_css() -> None:
             }
 
             .stButton > button {
-                height: 48px !important;
+                height: 44px !important;
             }
 
             .stTextInput > div > div > input,
@@ -1341,12 +1284,6 @@ def _inject_custom_css() -> None:
             border-radius: var(--radius-md) !important;
             font-size: 13px !important;
         }
-
-        /* ===== File Uploader (if any) ===== */
-        .stFileUploader {
-            border-radius: var(--radius-md) !important;
-            border: 1px solid var(--color-border) !important;
-        }
         </style>
     """, unsafe_allow_html=True)
 
@@ -1364,13 +1301,8 @@ def main() -> None:
     # Render any pending toasts at the top of each run
     _render_toasts()
 
-    # Page title for test compatibility
     st.title("AI Text-to-SQL Copilot")
-
-    # Handle database connection dialog
-    if st.session_state.get("show_db_dialog", False):
-        service = _get_service()
-        _render_database_connection_dialog(service)
+    st.caption("Schema-grounded, read-only PostgreSQL assistant with safety validation and verification.")
 
     if not _is_authenticated():
         _render_login()
@@ -1379,18 +1311,15 @@ def main() -> None:
     service = _get_service()
     _render_sidebar(service)
 
-    # Initialize current_page if not set
-    if "current_page" not in st.session_state:
-        st.session_state["current_page"] = "query"
-
-    # Render selected page
-    page = st.session_state.get("current_page", "query")
-    if page == "query":
-        _render_query_page(service)
-    elif page == "history":
-        _render_history_page(service)
-    elif page == "eval":
-        _render_evaluation_page()
+    tab_copilot, tab_history, tab_eval = st.tabs(
+        ["Copilot", "Query History", "Evaluation"]
+    )
+    with tab_copilot:
+        _render_copilot_tab(service)
+    with tab_history:
+        _render_history_tab(service)
+    with tab_eval:
+        _render_evaluation_tab()
 
 
 if __name__ == "__main__":
