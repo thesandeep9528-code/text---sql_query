@@ -83,6 +83,20 @@ class TestLoginAppFlow(unittest.TestCase):
         errors = " ".join(e.value for e in at.error)
         self.assertIn("Invalid username or password", errors)
 
+    def test_autofill_button_fills_credentials_then_login_works(self) -> None:
+        at = self._run_app()
+        _click_button(at, "autofill_button")
+        self.assertFalse(at.exception, msg=str(at.exception))
+        values = {
+            getattr(el, "key", None): el.value for el in at.text_input
+        }
+        self.assertEqual(values.get("login_username"), "demo")
+        self.assertEqual(values.get("login_password"), "demo123")
+        # Filled credentials can be submitted directly.
+        _click_button(at, "login_button")
+        self.assertFalse(at.exception, msg=str(at.exception))
+        self.assertTrue(at.session_state.get("authenticated"))
+
     def test_correct_credentials_unlock_app_and_logout_returns(self) -> None:
         at = self._run_app()
         _login(at, "demo", "demo123")

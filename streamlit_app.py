@@ -57,23 +57,44 @@ def _is_authenticated() -> bool:
     return bool(st.session_state.get("authenticated"))
 
 
+def _autofill_demo_credentials() -> None:
+    """Fill the login fields with the demo credentials (runs before widgets render)."""
+    username, password = _expected_login_credentials()
+    st.session_state["login_username"] = username
+    st.session_state["login_password"] = password
+
+
 def _render_login() -> None:
-    """Render the demo login form. Caller must st.stop() afterwards if unauthenticated."""
-    st.subheader("Login")
-    st.caption("Demo login is required before using the copilot.")
-    username = st.text_input("Username", key="login_username")
-    password = st.text_input("Password", type="password", key="login_password")
-    if st.button("Login", type="primary", use_container_width=True, key="login_button"):
-        if _credentials_valid(username, password):
-            st.session_state["authenticated"] = True
-            st.session_state["auth_username"] = username.strip()
-            st.rerun()
-        else:
-            st.error("❌ Invalid username or password.")
-    st.caption(
-        "Demo credentials: username `demo`, password `demo123` "
-        "(override with APP_LOGIN_USERNAME / APP_LOGIN_PASSWORD in .env or Streamlit secrets)."
-    )
+    """Render the centered demo login card. Caller must st.stop() if unauthenticated."""
+    st.markdown("<div style='height: 40px'></div>", unsafe_allow_html=True)
+    _, center, _ = st.columns([1.4, 1.2, 1.4])
+    expected_user, expected_password = _expected_login_credentials()
+    with center:
+        with st.container(border=True):
+            st.markdown(
+                "<h3 style='text-align: center;'>🔐 Login</h3>",
+                unsafe_allow_html=True,
+            )
+            st.info(
+                "**Demo Credentials**\n\n"
+                f"- Username: `{expected_user}`\n"
+                f"- Password: `{expected_password}`"
+            )
+            username = st.text_input("Username", key="login_username")
+            password = st.text_input("Password", type="password", key="login_password")
+            st.button(
+                "✨ Auto-fill Demo Credentials",
+                key="autofill_button",
+                use_container_width=True,
+                on_click=_autofill_demo_credentials,
+            )
+            if st.button("Login", type="primary", use_container_width=True, key="login_button"):
+                if _credentials_valid(username, password):
+                    st.session_state["authenticated"] = True
+                    st.session_state["auth_username"] = username.strip()
+                    st.rerun()
+                else:
+                    st.error("❌ Invalid username or password.")
 
 
 def _logout() -> None:
