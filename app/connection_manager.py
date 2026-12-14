@@ -72,6 +72,30 @@ class ConnectionParams:
             query=query,
         )
 
+    @classmethod
+    def from_url(
+        cls, url: str, *, connect_timeout: int = 10, sslmode: str | None = None
+    ) -> "ConnectionParams":
+        """Build connection params from a ``postgresql://`` URL (e.g. Neon DATABASE_URL)."""
+        from urllib.parse import parse_qs, unquote, urlparse
+
+        parsed = urlparse((url or "").strip())
+        if parsed.scheme not in ("postgresql", "postgres", "postgresql+psycopg"):
+            raise ValueError("Database URL must start with postgresql:// (e.g. Neon DATABASE_URL).")
+        query_sslmode = parse_qs(parsed.query).get("sslmode", [None])[0]
+        resolved_sslmode = (sslmode or query_sslmode or "require").strip().lower()
+        if resolved_sslmode not in VALID_SSL_MODES:
+            resolved_sslmode = "require"
+        return cls(
+            host=parsed.hostname or "",
+            port=int(parsed.port or 5432),
+            database=(parsed.path or "").lstrip("/"),
+            username=unquote(parsed.username or ""),
+            password=unquote(parsed.password or ""),
+            connect_timeout=int(connect_timeout),
+            sslmode=resolved_sslmode,
+        )
+
     def safe_summary(self) -> str:
         """Return a non-sensitive summary suitable for logs and UI."""
         ssl_part = f" sslmode={self.sslmode.strip().lower()}" if self.sslmode and self.sslmode.strip() else ""

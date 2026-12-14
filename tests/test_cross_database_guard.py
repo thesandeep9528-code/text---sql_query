@@ -162,6 +162,9 @@ class TestCrossDatabaseServiceBehaviour(unittest.TestCase):
         self.assertEqual(resp.columns_used, [])
         self.assertIn("company_a_db", resp.error_message or "")
         self.assertIn("correct database", resp.error_message or "")
+        # Error names the tables that ARE available in the selected database
+        # (this is what makes a wrong-database selection obvious on cloud).
+        self.assertIn("Tables available in selected database 'company_a_db': customers", resp.error_message or "")
         # Guard fires before any LLM/SQL work.
         gen_client.chat.completions.create.assert_not_called()
         det_client.chat.completions.create.assert_not_called()
@@ -230,6 +233,47 @@ class TestCrossDatabaseServiceBehaviour(unittest.TestCase):
         self.assertIsNotNone(resp.generated_sql)
         assert resp.verification_report is not None
         self.assertEqual(resp.verification_report.final_execution_result.total_rows, 2)
+
+
+class TestEmptyAndUrlCases(unittest.TestCase):
+    def test_empty_database_error_only_no_llm_call(self) -> None:
+        # Simulates Streamlit Cloud connecting to Neon's default empty
+        # 'neondb' database: no tables -> explicit guidance, no LLM call.
+        def _empty_engine():
+            return create_engine("sqlite:///:memory:", future=True)
+
+        mgr = DynamicDatabaseManager(engine_factory=lambda _p: _empty_engine())
+        mgr.connect(
+            ConnectionParams("localhost", 5432, "neondb", "ro", "pw"),
+            schema_name=None,
+        )
+        gen_client = _mock_client([])
+        svc = CopilotSessionService(
+            db_manager=mgr,
+            detector=AmbiguityDetector(api_key="k", client=_mock_client([])),
+            generator=SQLGenerator(api_key="k", client=gen_client),
+            executor=QueryExecutor(require_non_superuser=False),
+        )
+        resp = svc.ask("Show top 5 delivery partners")
+        self.assertEqual(resp.status, "cannot_determine")
+        self.assertIsNone(resp.generated_sql)
+        self.assertIn("has no tables", resp.error_message or "")
+        self.assertIn("food_delivery_db", resp.error_message or "")
+        gen_client.chat.completions.create.assert_not_called()
+
+    def test_connection_params_from_url(self) -> None:
+        params = ConnectionParams.from_url(
+            "postgresql://neondb_owner:p%40ssw0rd@ep-example.aws.neon.tech"
+            "/food_delivery_db?sslmode=require"
+        )
+        self.assertEqual(params.host, "ep-example.aws.neon.tech")
+        self.assertEqual(params.port, 5432)
+        self.assertEqual(params.database, "food_delivery_db")
+        self.assertEqual(params.username, "neondb_owner")
+        self.assertEqual(params.password, "p@ssw0rd")
+        self.assertEqual(params.sslmode, "require")
+        with self.assertRaises(ValueError):
+            ConnectionParams.from_url("mysql://user:pw@host/db")
 
 
 if __name__ == "__main__":

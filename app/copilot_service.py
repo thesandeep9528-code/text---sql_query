@@ -144,6 +144,24 @@ class CopilotSessionService:
         self.copilot.reset_conversation(self.session_id)
         self.chat_log.clear()
 
+    def _available_tables_suffix(self) -> str:
+        """List tables of the selected database so wrong-database errors are obvious."""
+        schema = self.db_manager.current_schema
+        if schema is None or not schema.tables:
+            return ""
+        names = sorted(schema.tables.keys())
+        shown = ", ".join(names[:15])
+        if len(names) > 15:
+            shown += ", …"
+        return f" Tables available in selected database '{schema.database}': {shown}."
+
+    def _mismatch_error(self, requirement: str, detail: str | None = None) -> str:
+        """Cross-database error naming the selected database and its tables."""
+        base = mismatch_message(
+            self.db_manager.current_database or "", requirement, detail=detail
+        )
+        return base + self._available_tables_suffix()
+
     def ask(self, question: str) -> CopilotResponse:
         """Run Phase 4 -> Phase 3 -> Phase 5 -> Phase 6 for one user question."""
         cleaned = (question or "").strip()
@@ -154,6 +172,23 @@ class CopilotSessionService:
                 error_message="Connect to a PostgreSQL database first.",
             )
 
+        # Empty database (common on Streamlit Cloud when the Neon default
+        # database 'neondb' is selected): nothing can be answered from it.
+        if not self.db_manager.current_schema.tables:
+            resp = CopilotResponse(
+                status="cannot_determine",
+                user_question=cleaned,
+                error_message=(
+                    f"Selected database '{self.db_manager.current_database}' has no tables, "
+                    "so no question can be answered from it. On Neon, 'neondb' is the default "
+                    "empty database — connect to a seeded database instead, such as "
+                    "company_a_db, food_delivery_db, shopsphere_db or saas_business_db, "
+                    "and make sure its schema and seed data were created on the remote server."
+                ),
+            )
+            self._record_turn(resp)
+            return resp
+
         # Cross-database guard: a question belonging to another database
         # gets an error only -- no SQL generation, no execution, no result.
         guard = check_database_mismatch(cleaned, self.db_manager.current_schema)
@@ -161,8 +196,11 @@ class CopilotSessionService:
             resp = CopilotResponse(
                 status="cannot_determine",
                 user_question=cleaned,
-                error_message=guard.message
-                or "This question does not belong to the selected database.",
+                error_message=(
+                    guard.message
+                    or "This question does not belong to the selected database."
+                )
+                + self._available_tables_suffix(),
             )
             self._record_turn(resp)
             return resp
@@ -192,8 +230,7 @@ class CopilotSessionService:
             )
             err_detail = turn.error_message or "SQL generation failed."
             if status == "cannot_determine":
-                err_detail = mismatch_message(
-                    self.db_manager.current_database or "",
+                err_detail = self._mismatch_error(
                     "the tables/columns required by this question",
                     detail=err_detail,
                 )
@@ -225,8 +262,7 @@ class CopilotSessionService:
                 user_question=cleaned,
                 resolved_question=resolved_q,
                 intent_type=turn.intent_type,
-                error_message=mismatch_message(
-                    self.db_manager.current_database or "",
+                error_message=self._mismatch_error(
                     "the tables required by this question",
                     detail=pre_validation.error_message,
                 ),
@@ -258,8 +294,7 @@ class CopilotSessionService:
                 user_question=cleaned,
                 resolved_question=resolved_q,
                 intent_type=turn.intent_type,
-                error_message=mismatch_message(
-                    self.db_manager.current_database or "",
+                error_message=self._mismatch_error(
                     "the tables/columns required by this question",
                     detail=err_msg,
                 ),

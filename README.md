@@ -208,6 +208,44 @@ psql -U postgres -d saas_business_db -f sql/saas_business/02_readonly_role.sql
 .\.venv\Scripts\python.exe scripts/run_benchmark.py
 ```
 
+### Streamlit Community Cloud deployment
+
+The deployed app has no local PostgreSQL and no `.env` file, so it must be
+pointed at a **remote** PostgreSQL server (e.g. Neon) through Streamlit
+secrets, and each remote database must be created **and seeded on that
+server** — creating the database alone is not enough.
+
+1. **Prepare the remote databases** (once, per database) on your Neon project:
+   create `company_a_db`, `food_delivery_db`, `shopsphere_db` and
+   `saas_business_db`, then run that database's `01_schema.sql`, seed script
+   and `02/03_readonly_role.sql` against the remote host with `psql`
+   (e.g. `psql "postgresql://USER:PASSWORD@HOST/food_delivery_db?sslmode=require" -f sql/food_delivery/01_schema.sql`).
+   Do **not** use Neon's default `neondb` database — it is empty.
+2. **Set app secrets** (Streamlit Cloud → app → Settings → Secrets), as
+   top-level keys:
+   ```toml
+   OPENAI_API_KEY = "sk-..."
+   COMPANY_A_RO_DB_USER = "copilot_readonly"
+   COMPANY_A_RO_DB_PASSWORD = "<readonly-password>"
+   DATABASE_URL = "postgresql://USER:PASSWORD@ep-xxx.aws.neon.tech:5432/food_delivery_db?sslmode=require"
+   ```
+   `DATABASE_URL` (or `NEON_DATABASE_URL`) prefills the Remote-mode
+   host/user/password in the sidebar; the password is read server-side.
+3. **Reboot the app** after changing secrets (⋮ menu → Reboot app).
+4. **In the sidebar, choose Remote Database and select the database that
+   matches your question** (food-delivery questions → `food_delivery_db`,
+   subscription questions → `saas_business_db`, etc.), tick
+   *"Use password from DATABASE_URL (secrets)"*, then Connect. Verify the
+   **Schema** table list in the sidebar before asking.
+
+> **"Missing tables or columns related to delivery partners..." on cloud but
+> working locally** almost always means the deployed app is connected to a
+> different (non-food-delivery) database than locally. Locally the four
+> databases exist side by side; on the remote server only the database you
+> actually select is queried. The error message lists the tables available
+> in the selected database — if `delivery_partners` is not among them,
+> switch the Database Name to `food_delivery_db` and reconnect.
+
 ---
 
 ## 9. 🔒 Security and Limitations

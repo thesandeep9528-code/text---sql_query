@@ -16,11 +16,13 @@ from app.copilot_service import CopilotResponse, CopilotSessionService
 
 load_dotenv()
 
-# Mirror top-level Streamlit Secrets into os.environ for backend services
+# Mirror top-level Streamlit Secrets into os.environ for backend services.
+# Non-string scalars (e.g. unquoted port numbers in secrets.toml) are
+# stringified, otherwise they would be silently dropped on Streamlit Cloud.
 try:
     for _k, _v in st.secrets.items():
-        if isinstance(_v, str) and _k not in os.environ:
-            os.environ[_k] = _v
+        if _k not in os.environ and isinstance(_v, (str, int, float, bool)):
+            os.environ[_k] = str(_v)
 except Exception:
     pass
 
@@ -76,6 +78,8 @@ def _render_sidebar(service: CopilotSessionService) -> None:
         env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
 
         use_env_ro = False
+        use_url_pw = False
+        url_pw = ""
         sslmode: str | None = None
         connect_timeout = 5
 
@@ -106,7 +110,26 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                     help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
                 )
         else:
-            remote_default_host = os.getenv("REMOTE_DB_HOST", "")
+            # Optional DATABASE_URL / NEON_DATABASE_URL secret (Streamlit
+            # Cloud): prefill host/port/user so manually re-typing the
+            # Neon pooler host and password is not needed.
+            url_params: ConnectionParams | None = None
+            database_url = os.getenv("NEON_DATABASE_URL", "") or os.getenv("DATABASE_URL", "")
+            if database_url:
+                try:
+                    url_params = ConnectionParams.from_url(database_url)
+                except Exception:
+                    url_params = None
+            if url_params is not None:
+                url_pw = url_params.password
+                st.caption(
+                    f"DATABASE_URL secret detected (host {url_params.host}, "
+                    f"database {url_params.database}). Pick the seeded database "
+                    "name below that matches your question's domain."
+                )
+            remote_default_host = (
+                url_params.host if url_params else os.getenv("REMOTE_DB_HOST", "")
+            )
             host = st.text_input(
                 "Host / IP",
                 value=remote_default_host,
@@ -114,7 +137,12 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                 key="remote_db_host",
             )
             port = st.number_input(
-                "Port", min_value=1, max_value=65535, value=5432, step=1, key="remote_db_port"
+                "Port",
+                min_value=1,
+                max_value=65535,
+                value=url_params.port if url_params else 5432,
+                step=1,
+                key="remote_db_port",
             )
             remote_db_choices = [
                 "shopsphere_db",
@@ -123,24 +151,42 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                 "company_a_db",
                 "Custom...",
             ]
+            remote_default_idx = 0
+            for candidate in (
+                url_params.database if url_params else "",
+                default_db,
+            ):
+                if candidate in remote_db_choices:
+                    remote_default_idx = remote_db_choices.index(candidate)
+                    break
             selected_remote_db = st.selectbox(
                 "Database Name",
                 options=remote_db_choices,
-                index=0,
+                index=remote_default_idx,
                 key="remote_db_select",
             )
             if selected_remote_db == "Custom...":
                 database = st.text_input(
                     "Custom Database Name",
                     value="",
-                    placeholder="e.g. neondb",
+                    placeholder="e.g. food_delivery_db",
                     key="remote_db_name",
                 )
             else:
                 database = selected_remote_db
+            if database.strip().lower() == "neondb":
+                st.warning(
+                    "'neondb' is Neon's default EMPTY database (no tables). "
+                    "Select a seeded database instead: company_a_db, "
+                    "food_delivery_db, shopsphere_db or saas_business_db."
+                )
             username = st.text_input(
                 "Username",
-                value=default_user if env_ro_pw else "",
+                value=(
+                    url_params.username
+                    if url_params
+                    else (default_user if env_ro_pw else "")
+                ),
                 placeholder="read-only PostgreSQL user",
                 key="remote_db_user",
             )
@@ -150,6 +196,13 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                 type="password",
                 key="remote_db_password",
             )
+            if url_pw and username.strip() == (url_params.username if url_params else ""):
+                use_url_pw = st.checkbox(
+                    "Use password from DATABASE_URL (secrets)",
+                    value=True,
+                    key="remote_use_url_pw",
+                    help="Reads the password from the DATABASE_URL secret on the server without exposing it in the browser.",
+                )
             if env_ro_pw and username.strip() == default_user:
                 use_env_ro = st.checkbox(
                     "Use Secrets / .env read-only password",
@@ -182,7 +235,11 @@ def _render_sidebar(service: CopilotSessionService) -> None:
         )
 
         if test_clicked or connect_clicked:
-            resolved_password = env_ro_pw if use_env_ro else password
+            resolved_password = (
+                url_pw
+                if use_url_pw
+                else (env_ro_pw if use_env_ro else password)
+            )
             try:
                 params = ConnectionParams(
                     host=host,
@@ -224,6 +281,13 @@ def _render_sidebar(service: CopilotSessionService) -> None:
             if service.current_schema is not None:
                 st.divider()
                 st.subheader("Schema")
+                if not service.current_schema.tables:
+                    st.warning(
+                        f"Connected database '{service.current_database}' has no tables. "
+                        "On Neon, do not use the default 'neondb' database — connect to a "
+                        "seeded database: company_a_db, food_delivery_db, shopsphere_db "
+                        "or saas_business_db."
+                    )
                 _render_schema_sidebar(service.current_schema)
         else:
             st.info("Not connected to any database.")
