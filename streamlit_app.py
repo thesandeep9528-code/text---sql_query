@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,58 @@ except Exception:
     pass
 
 REPORT_JSON_PATH = Path(__file__).resolve().parent / "reports" / "company_a_benchmark_report.json"
+
+# Demo login credentials. Override via environment / Streamlit secrets:
+#   APP_LOGIN_USERNAME (default: "demo")
+#   APP_LOGIN_PASSWORD (default: "demo123")
+DEFAULT_LOGIN_USERNAME = "demo"
+DEFAULT_LOGIN_PASSWORD = "demo123"
+
+
+def _expected_login_credentials() -> tuple[str, str]:
+    """Return the configured (username, password) for the demo login."""
+    username = (os.getenv("APP_LOGIN_USERNAME") or DEFAULT_LOGIN_USERNAME).strip()
+    password = os.getenv("APP_LOGIN_PASSWORD") or DEFAULT_LOGIN_PASSWORD
+    return username, password
+
+
+def _credentials_valid(username: str, password: str) -> bool:
+    """Constant-time check of a login attempt against the configured credentials."""
+    expected_user, expected_password = _expected_login_credentials()
+    user_ok = hmac.compare_digest(
+        (username or "").strip().lower(), expected_user.strip().lower()
+    )
+    password_ok = hmac.compare_digest(password or "", expected_password)
+    return user_ok and password_ok
+
+
+def _is_authenticated() -> bool:
+    return bool(st.session_state.get("authenticated"))
+
+
+def _render_login() -> None:
+    """Render the demo login form. Caller must st.stop() afterwards if unauthenticated."""
+    st.subheader("Login")
+    st.caption("Demo login is required before using the copilot.")
+    username = st.text_input("Username", key="login_username")
+    password = st.text_input("Password", type="password", key="login_password")
+    if st.button("Login", type="primary", use_container_width=True, key="login_button"):
+        if _credentials_valid(username, password):
+            st.session_state["authenticated"] = True
+            st.session_state["auth_username"] = username.strip()
+            st.rerun()
+        else:
+            st.error("❌ Invalid username or password.")
+    st.caption(
+        "Demo credentials: username `demo`, password `demo123` "
+        "(override with APP_LOGIN_USERNAME / APP_LOGIN_PASSWORD in .env or Streamlit secrets)."
+    )
+
+
+def _logout() -> None:
+    """Clear the whole session (auth, DB connection, chat) and return to login."""
+    st.session_state.clear()
+    st.rerun()
 
 
 def _get_service() -> CopilotSessionService:
@@ -61,6 +114,9 @@ def _render_schema_sidebar(schema: DatabaseSchema) -> None:
 
 def _render_sidebar(service: CopilotSessionService) -> None:
     with st.sidebar:
+        st.caption(f"👤 Logged in as **{st.session_state.get('auth_username', '')}**")
+        if st.button("Logout", use_container_width=True, key="logout_button"):
+            _logout()
         st.header("Database Connection")
         st.caption("Connect with a non-superuser read-only PostgreSQL role.")
 
@@ -579,6 +635,10 @@ def main() -> None:
     )
     st.title("AI Text-to-SQL Copilot")
     st.caption("Schema-grounded, read-only PostgreSQL assistant with safety validation and verification.")
+
+    if not _is_authenticated():
+        _render_login()
+        st.stop()
 
     service = _get_service()
     _render_sidebar(service)

@@ -225,6 +225,8 @@ server** — creating the database alone is not enough.
    top-level keys:
    ```toml
    OPENAI_API_KEY = "sk-..."
+   APP_LOGIN_USERNAME = "demo"
+   APP_LOGIN_PASSWORD = "demo123"
    COMPANY_A_RO_DB_USER = "copilot_readonly"
    COMPANY_A_RO_DB_PASSWORD = "<readonly-password>"
    DATABASE_URL = "postgresql://USER:PASSWORD@ep-xxx.aws.neon.tech:5432/food_delivery_db?sslmode=require"
