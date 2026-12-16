@@ -420,24 +420,44 @@ def _render_connection_form(service: CopilotSessionService) -> None:
             )
     else:
         url_params: ConnectionParams | None = None
-        database_url = _get_secret("NEON_DATABASE_URL") or _get_secret("DATABASE_URL")
+        database_url = (
+            _get_secret("NEON_DATABASE_URL")
+            or _get_secret("DATABASE_URL")
+            or _get_secret("POSTGRES_URL")
+            or _get_secret("POSTGRESQL_URL")
+            or _get_secret("NEON_URL")
+        )
         if database_url:
+            cleaned_url = database_url.strip()
+            if cleaned_url.lower().startswith("psql "):
+                cleaned_url = cleaned_url[5:].strip()
+            cleaned_url = cleaned_url.strip("'\"")
             try:
-                url_params = ConnectionParams.from_url(database_url)
-            except Exception:
+                url_params = ConnectionParams.from_url(cleaned_url)
+            except Exception as exc:
                 url_params = None
+                st.warning(f"Secret database URL found but could not be parsed: {exc}")
         if url_params is not None:
             url_pw = url_params.password
             st.caption(
-                f"Secrets / DATABASE_URL detected ({url_params.host}). Select a seeded database below."
+                f"Secrets detected ({url_params.host} | user: {url_params.username}). Select a seeded database below."
             )
+        else:
+            st.caption("No NEON_DATABASE_URL / DATABASE_URL detected in Secrets or .env.")
         remote_default_host = (
-            url_params.host if url_params and url_params.host else _get_secret("REMOTE_DB_HOST")
+            url_params.host
+            if url_params and url_params.host
+            else (_get_secret("REMOTE_DB_HOST") or _get_secret("NEON_HOST") or _get_secret("PGHOST"))
         )
         remote_default_user = (
             url_params.username
             if url_params and url_params.username
-            else (_get_secret("REMOTE_DB_USER") or (default_user if env_ro_pw else ""))
+            else (
+                _get_secret("REMOTE_DB_USER")
+                or _get_secret("NEON_USER")
+                or _get_secret("PGUSER")
+                or (default_user if env_ro_pw else "")
+            )
         )
         if remote_default_host and not st.session_state.get("remote_db_host"):
             st.session_state["remote_db_host"] = remote_default_host
