@@ -18,15 +18,39 @@ from app.copilot_service import CopilotResponse, CopilotSessionService
 
 load_dotenv()
 
-# Mirror top-level Streamlit Secrets into os.environ for backend services.
+# Mirror Streamlit Secrets (top-level and nested sections) into os.environ for backend services.
 # Non-string scalars (e.g. unquoted port numbers in secrets.toml) are
 # stringified, otherwise they would be silently dropped on Streamlit Cloud.
 try:
+    from collections.abc import Mapping as _Mapping
+
     for _k, _v in st.secrets.items():
-        if _k not in os.environ and isinstance(_v, (str, int, float, bool)):
+        if isinstance(_v, _Mapping):
+            for _sub_k, _sub_v in _v.items():
+                if _sub_k not in os.environ and isinstance(_sub_v, (str, int, float, bool)):
+                    os.environ[_sub_k] = str(_sub_v)
+        elif _k not in os.environ and isinstance(_v, (str, int, float, bool)):
             os.environ[_k] = str(_v)
 except Exception:
     pass
+
+
+def _get_secret(key: str, default: str = "") -> str:
+    """Read a config value from environment variables or Streamlit secrets."""
+    val = os.getenv(key)
+    if val:
+        return str(val).strip()
+    try:
+        from collections.abc import Mapping as _Mapping
+
+        if key in st.secrets and isinstance(st.secrets[key], (str, int, float, bool)):
+            return str(st.secrets[key]).strip()
+        for _v in st.secrets.values():
+            if isinstance(_v, _Mapping) and key in _v and isinstance(_v[key], (str, int, float, bool)):
+                return str(_v[key]).strip()
+    except Exception:
+        pass
+    return default
 
 REPORT_JSON_PATH = Path(__file__).resolve().parent / "reports" / "company_a_benchmark_report.json"
 
@@ -356,11 +380,11 @@ def _render_connection_form(service: CopilotSessionService) -> None:
         key="db_conn_mode",
     )
 
-    default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
-    default_port = int(os.getenv("COMPANY_A_DB_PORT", "5432"))
-    default_db = os.getenv("COMPANY_A_DB_NAME", "company_a_db")
-    default_user = os.getenv("COMPANY_A_RO_DB_USER", "copilot_readonly")
-    env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
+    default_host = _get_secret("COMPANY_A_DB_HOST", "localhost")
+    default_port = int(_get_secret("COMPANY_A_DB_PORT", "5432") or "5432")
+    default_db = _get_secret("COMPANY_A_DB_NAME", "company_a_db")
+    default_user = _get_secret("COMPANY_A_RO_DB_USER", "copilot_readonly")
+    env_ro_pw = _get_secret("COMPANY_A_RO_DB_PASSWORD", "")
 
     use_env_ro = False
     use_url_pw = False
@@ -396,7 +420,7 @@ def _render_connection_form(service: CopilotSessionService) -> None:
             )
     else:
         url_params: ConnectionParams | None = None
-        database_url = os.getenv("NEON_DATABASE_URL", "") or os.getenv("DATABASE_URL", "")
+        database_url = _get_secret("NEON_DATABASE_URL") or _get_secret("DATABASE_URL")
         if database_url:
             try:
                 url_params = ConnectionParams.from_url(database_url)
@@ -405,22 +429,33 @@ def _render_connection_form(service: CopilotSessionService) -> None:
         if url_params is not None:
             url_pw = url_params.password
             st.caption(
-                f"DATABASE_URL detected ({url_params.host}). Select a seeded database below."
+                f"Secrets / DATABASE_URL detected ({url_params.host}). Select a seeded database below."
             )
         remote_default_host = (
-            url_params.host if url_params else os.getenv("REMOTE_DB_HOST", "")
+            url_params.host if url_params and url_params.host else _get_secret("REMOTE_DB_HOST")
         )
-        host = st.text_input(
-            "Host / IP",
-            value=remote_default_host,
-            placeholder="e.g. ep-xxx.aws.neon.tech",
-            key="remote_db_host",
+        remote_default_user = (
+            url_params.username
+            if url_params and url_params.username
+            else (_get_secret("REMOTE_DB_USER") or (default_user if env_ro_pw else ""))
         )
+        if remote_default_host and not st.session_state.get("remote_db_host"):
+            st.session_state["remote_db_host"] = remote_default_host
+        if remote_default_user and not st.session_state.get("remote_db_user"):
+            st.session_state["remote_db_user"] = remote_default_user
+
+        host_kwargs: dict[str, Any] = {
+            "placeholder": "e.g. ep-xxx.aws.neon.tech",
+            "key": "remote_db_host",
+        }
+        if "remote_db_host" not in st.session_state:
+            host_kwargs["value"] = remote_default_host
+        host = st.text_input("Host / IP", **host_kwargs)
         port = st.number_input(
             "Port",
             min_value=1,
             max_value=65535,
-            value=url_params.port if url_params else 5432,
+            value=url_params.port if url_params else int(_get_secret("REMOTE_DB_PORT", "5432") or "5432"),
             step=1,
             key="remote_db_port",
         )
@@ -434,6 +469,7 @@ def _render_connection_form(service: CopilotSessionService) -> None:
         remote_default_idx = 0
         for candidate in (
             url_params.database if url_params else "",
+            _get_secret("REMOTE_DB_NAME"),
             default_db,
         ):
             if candidate in remote_db_choices:
@@ -459,22 +495,21 @@ def _render_connection_form(service: CopilotSessionService) -> None:
                 "'neondb' is Neon's default empty database. "
                 "Select company_a_db, food_delivery_db, shopsphere_db, or saas_business_db."
             )
-        username = st.text_input(
-            "Username",
-            value=(
-                url_params.username
-                if url_params
-                else (default_user if env_ro_pw else "")
-            ),
-            placeholder="read-only PostgreSQL user",
-            key="remote_db_user",
-        )
+        user_kwargs: dict[str, Any] = {
+            "placeholder": "read-only PostgreSQL user",
+            "key": "remote_db_user",
+        }
+        if "remote_db_user" not in st.session_state:
+            user_kwargs["value"] = remote_default_user
+        username = st.text_input("Username", **user_kwargs)
         password = st.text_input(
             "Password",
-            value="",
+            value="" if (url_pw or env_ro_pw) else "Sandy@2005",
             type="password",
+            placeholder="Demo password: Sandy@2005",
             key="remote_db_password",
         )
+        st.caption("Demo credential — Password: `Sandy@2005`")
         if url_pw and username.strip() == (url_params.username if url_params else ""):
             use_url_pw = st.checkbox(
                 "Use password from DATABASE_URL (secrets)",
