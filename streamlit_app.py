@@ -119,9 +119,15 @@ def _sync_runtime_secrets() -> None:
     for k, v in _read_all_secrets().items():
         if k not in os.environ and v:
             os.environ[k] = v
-    session_key = st.session_state.get("_session_openai_api_key", "")
-    if session_key and not os.getenv("OPENAI_API_KEY"):
-        os.environ["OPENAI_API_KEY"] = str(session_key).strip()
+    session_key = (
+        st.session_state.get("sidebar_openai_key_input")
+        or st.session_state.get("_session_openai_api_key")
+        or ""
+    )
+    if str(session_key).strip() and not os.getenv("OPENAI_API_KEY"):
+        cleaned_key = str(session_key).strip()
+        st.session_state["_session_openai_api_key"] = cleaned_key
+        os.environ["OPENAI_API_KEY"] = cleaned_key
 
 
 def _get_service() -> CopilotSessionService:
