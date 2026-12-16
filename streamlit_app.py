@@ -1,9 +1,10 @@
-"""AI Text-to-SQL Copilot — Streamlit Frontend (Phase 8)."""
+"""InsightDB — AI Text-to-SQL Copilot (Streamlit Frontend)."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -28,11 +29,135 @@ except Exception:
 
 REPORT_JSON_PATH = Path(__file__).resolve().parent / "reports" / "company_a_benchmark_report.json"
 
+SAMPLE_QUESTIONS: dict[str, list[str]] = {
+    "company_a_db": [
+        "Show top 5 customers by revenue for paid orders",
+        "List all active products in the Software category ordered by unit price descending",
+        "Count how many employees are in each department",
+    ],
+    "shopsphere_db": [
+        "Show the top 5 product categories by total paid item revenue in INR",
+        "Compare yearly paid order count and paid revenue across 2024, 2025, and 2026",
+        "Count total payments and sum amount_inr grouped by payment_status",
+    ],
+    "food_delivery_db": [
+        "Show the top 5 restaurants by total delivered order revenue in INR",
+        "Show each city with total orders, delivered orders, and cancelled orders",
+        "Rank delivery partners within each city by delivered assignments using DENSE_RANK()",
+    ],
+    "saas_business_db": [
+        "Show total succeeded payment revenue in INR per subscription plan name",
+        "Count support tickets where resolved_at is NULL grouped by priority",
+        "Find companies whose total usage units consumed is above the average usage per company",
+    ],
+}
+
 
 def _get_service() -> CopilotSessionService:
     if "copilot_service" not in st.session_state:
         st.session_state.copilot_service = CopilotSessionService()
     return st.session_state.copilot_service
+
+
+def _inject_design_system() -> None:
+    """Apply the clean light SaaS color palette and typography."""
+    st.markdown(
+        """
+        <style>
+            :root {
+                --bg-main: #F8FAFC;
+                --bg-sidebar: #FFFFFF;
+                --navy: #172554;
+                --blue: #2563EB;
+                --teal: #0F766E;
+                --border: #E2E8F0;
+                --text-main: #0F172A;
+                --text-muted: #64748B;
+                --success: #15803D;
+                --warning: #D97706;
+                --error: #DC2626;
+            }
+            .stApp {
+                background-color: #F8FAFC;
+                color: #0F172A;
+            }
+            section[data-testid="stSidebar"] {
+                background-color: #FFFFFF;
+                border-right: 1px solid #E2E8F0;
+            }
+            .block-container {
+                padding-top: 1.75rem;
+                padding-bottom: 2.5rem;
+                max-width: 1120px;
+            }
+            h1, h2, h3 {
+                color: #172554;
+                letter-spacing: -0.015em;
+            }
+            .insight-brand {
+                font-size: 1.15rem;
+                font-weight: 700;
+                color: #172554;
+                letter-spacing: -0.02em;
+                margin-bottom: 0.15rem;
+            }
+            .insight-sub {
+                font-size: 0.82rem;
+                color: #64748B;
+                margin-bottom: 0.85rem;
+            }
+            .insight-db-pill {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.45rem;
+                padding: 0.3rem 0.7rem;
+                border-radius: 999px;
+                font-size: 0.8rem;
+                font-weight: 500;
+                border: 1px solid #E2E8F0;
+                background-color: #FFFFFF;
+                color: #0F172A;
+                margin-bottom: 0.75rem;
+            }
+            .insight-db-pill.connected {
+                border-color: #BBF7D0;
+                background-color: #F0FDF4;
+                color: #15803D;
+            }
+            .insight-db-pill.disconnected {
+                border-color: #E2E8F0;
+                background-color: #FFFFFF;
+                color: #64748B;
+            }
+            .insight-card {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 10px;
+                padding: 1rem 1.15rem;
+                margin-bottom: 0.85rem;
+            }
+            .insight-meta-row {
+                font-size: 0.82rem;
+                color: #64748B;
+                margin-bottom: 0.5rem;
+            }
+            .stButton > button[kind="primary"],
+            div[data-testid="stFormSubmitButton"] > button[kind="primary"] {
+                background-color: #2563EB;
+                border-color: #2563EB;
+                color: #FFFFFF;
+                font-weight: 500;
+            }
+            div[data-testid="stMetric"] {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0;
+                border-radius: 8px;
+                padding: 0.6rem 0.85rem;
+            }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def _render_schema_sidebar(schema: DatabaseSchema) -> None:
@@ -59,247 +184,271 @@ def _render_schema_sidebar(schema: DatabaseSchema) -> None:
                     )
 
 
-def _render_sidebar(service: CopilotSessionService) -> None:
-    with st.sidebar:
-        st.header("Database Connection")
-        st.caption("Connect with a non-superuser read-only PostgreSQL role.")
+def _render_connection_form(service: CopilotSessionService) -> None:
+    mode = st.radio(
+        "Connection Type",
+        options=["Local Database", "Remote Database"],
+        horizontal=True,
+        key="db_conn_mode",
+    )
 
-        mode = st.radio(
-            "Connection Type",
-            options=["Local Database", "Remote Database"],
-            horizontal=True,
-            key="db_conn_mode",
+    default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
+    default_port = int(os.getenv("COMPANY_A_DB_PORT", "5432"))
+    default_db = os.getenv("COMPANY_A_DB_NAME", "company_a_db")
+    default_user = os.getenv("COMPANY_A_RO_DB_USER", "copilot_readonly")
+    env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
+
+    use_env_ro = False
+    use_url_pw = False
+    url_pw = ""
+    sslmode: str | None = None
+    connect_timeout = 5
+
+    if mode == "Local Database":
+        host = st.text_input("Host", value=default_host, key="db_host")
+        port = st.number_input(
+            "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
         )
-
-        default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
-        default_port = int(os.getenv("COMPANY_A_DB_PORT", "5432"))
-        default_db = os.getenv("COMPANY_A_DB_NAME", "company_a_db")
-        default_user = os.getenv("COMPANY_A_RO_DB_USER", "copilot_readonly")
-        env_ro_pw = os.getenv("COMPANY_A_RO_DB_PASSWORD", "")
-
-        use_env_ro = False
-        use_url_pw = False
-        url_pw = ""
-        sslmode: str | None = None
-        connect_timeout = 5
-
-        if mode == "Local Database":
-            host = st.text_input("Host", value=default_host, key="db_host")
-            port = st.number_input(
-                "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
-            )
-            db_choices = [
-                "shopsphere_db",
-                "food_delivery_db",
-                "saas_business_db",
-                "company_a_db",
-                "Custom...",
-            ]
-            default_idx = db_choices.index(default_db) if default_db in db_choices else 0
-            selected_db = st.selectbox("Database", options=db_choices, index=default_idx, key="db_select")
-            if selected_db == "Custom...":
-                database = st.text_input("Custom Database Name", value="", key="db_name_custom")
-            else:
-                database = selected_db
-            username = st.text_input("Username", value=default_user, key="db_user")
-            password = st.text_input("Password", value="", type="password", key="db_password")
-            if env_ro_pw and username.strip() == default_user:
-                use_env_ro = st.checkbox(
-                    "Use .env read-only password",
-                    value=True,
-                    help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
-                )
+        db_choices = [
+            "shopsphere_db",
+            "food_delivery_db",
+            "saas_business_db",
+            "company_a_db",
+            "Custom...",
+        ]
+        default_idx = db_choices.index(default_db) if default_db in db_choices else 0
+        selected_db = st.selectbox("Database", options=db_choices, index=default_idx, key="db_select")
+        if selected_db == "Custom...":
+            database = st.text_input("Custom Database Name", value="", key="db_name_custom")
         else:
-            # Optional DATABASE_URL / NEON_DATABASE_URL secret (Streamlit
-            # Cloud): prefill host/port/user so manually re-typing the
-            # Neon pooler host and password is not needed.
-            url_params: ConnectionParams | None = None
-            database_url = os.getenv("NEON_DATABASE_URL", "") or os.getenv("DATABASE_URL", "")
-            if database_url:
-                try:
-                    url_params = ConnectionParams.from_url(database_url)
-                except Exception:
-                    url_params = None
-            if url_params is not None:
-                url_pw = url_params.password
-                st.caption(
-                    f"DATABASE_URL secret detected (host {url_params.host}, "
-                    f"database {url_params.database}). Pick the seeded database "
-                    "name below that matches your question's domain."
-                )
-            remote_default_host = (
-                url_params.host if url_params else os.getenv("REMOTE_DB_HOST", "")
+            database = selected_db
+        username = st.text_input("Username", value=default_user, key="db_user")
+        password = st.text_input("Password", value="", type="password", key="db_password")
+        if env_ro_pw and username.strip() == default_user:
+            use_env_ro = st.checkbox(
+                "Use .env read-only password",
+                value=True,
+                help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
             )
-            host = st.text_input(
-                "Host / IP",
-                value=remote_default_host,
-                placeholder="e.g. ep-xxx.aws.neon.tech",
-                key="remote_db_host",
+    else:
+        url_params: ConnectionParams | None = None
+        database_url = os.getenv("NEON_DATABASE_URL", "") or os.getenv("DATABASE_URL", "")
+        if database_url:
+            try:
+                url_params = ConnectionParams.from_url(database_url)
+            except Exception:
+                url_params = None
+        if url_params is not None:
+            url_pw = url_params.password
+            st.caption(
+                f"DATABASE_URL detected ({url_params.host}). Select a seeded database below."
             )
-            port = st.number_input(
-                "Port",
-                min_value=1,
-                max_value=65535,
-                value=url_params.port if url_params else 5432,
-                step=1,
-                key="remote_db_port",
-            )
-            remote_db_choices = [
-                "shopsphere_db",
-                "food_delivery_db",
-                "saas_business_db",
-                "company_a_db",
-                "Custom...",
-            ]
-            remote_default_idx = 0
-            for candidate in (
-                url_params.database if url_params else "",
-                default_db,
-            ):
-                if candidate in remote_db_choices:
-                    remote_default_idx = remote_db_choices.index(candidate)
-                    break
-            selected_remote_db = st.selectbox(
-                "Database Name",
-                options=remote_db_choices,
-                index=remote_default_idx,
-                key="remote_db_select",
-            )
-            if selected_remote_db == "Custom...":
-                database = st.text_input(
-                    "Custom Database Name",
-                    value="",
-                    placeholder="e.g. food_delivery_db",
-                    key="remote_db_name",
-                )
-            else:
-                database = selected_remote_db
-            if database.strip().lower() == "neondb":
-                st.warning(
-                    "'neondb' is Neon's default EMPTY database (no tables). "
-                    "Select a seeded database instead: company_a_db, "
-                    "food_delivery_db, shopsphere_db or saas_business_db."
-                )
-            username = st.text_input(
-                "Username",
-                value=(
-                    url_params.username
-                    if url_params
-                    else (default_user if env_ro_pw else "")
-                ),
-                placeholder="read-only PostgreSQL user",
-                key="remote_db_user",
-            )
-            password = st.text_input(
-                "Password",
+        remote_default_host = (
+            url_params.host if url_params else os.getenv("REMOTE_DB_HOST", "")
+        )
+        host = st.text_input(
+            "Host / IP",
+            value=remote_default_host,
+            placeholder="e.g. ep-xxx.aws.neon.tech",
+            key="remote_db_host",
+        )
+        port = st.number_input(
+            "Port",
+            min_value=1,
+            max_value=65535,
+            value=url_params.port if url_params else 5432,
+            step=1,
+            key="remote_db_port",
+        )
+        remote_db_choices = [
+            "shopsphere_db",
+            "food_delivery_db",
+            "saas_business_db",
+            "company_a_db",
+            "Custom...",
+        ]
+        remote_default_idx = 0
+        for candidate in (
+            url_params.database if url_params else "",
+            default_db,
+        ):
+            if candidate in remote_db_choices:
+                remote_default_idx = remote_db_choices.index(candidate)
+                break
+        selected_remote_db = st.selectbox(
+            "Database Name",
+            options=remote_db_choices,
+            index=remote_default_idx,
+            key="remote_db_select",
+        )
+        if selected_remote_db == "Custom...":
+            database = st.text_input(
+                "Custom Database Name",
                 value="",
-                type="password",
-                key="remote_db_password",
+                placeholder="e.g. food_delivery_db",
+                key="remote_db_name",
             )
-            if url_pw and username.strip() == (url_params.username if url_params else ""):
-                use_url_pw = st.checkbox(
-                    "Use password from DATABASE_URL (secrets)",
-                    value=True,
-                    key="remote_use_url_pw",
-                    help="Reads the password from the DATABASE_URL secret on the server without exposing it in the browser.",
-                )
-            if env_ro_pw and username.strip() == default_user:
-                use_env_ro = st.checkbox(
-                    "Use Secrets / .env read-only password",
-                    value=True,
-                    key="remote_use_env_ro",
-                    help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
-                )
-            c_ssl, c_to = st.columns(2)
-            sslmode = c_ssl.selectbox(
-                "SSL Mode",
-                options=["require", "verify-full", "prefer", "disable"],
-                index=0,
-                key="remote_sslmode",
+        else:
+            database = selected_remote_db
+        if database.strip().lower() == "neondb":
+            st.warning(
+                "'neondb' is Neon's default empty database. "
+                "Select company_a_db, food_delivery_db, shopsphere_db, or saas_business_db."
             )
-            connect_timeout = int(
-                c_to.number_input(
-                    "Timeout (s)",
-                    min_value=2,
-                    max_value=60,
-                    value=10,
-                    step=1,
-                    key="remote_timeout",
-                )
+        username = st.text_input(
+            "Username",
+            value=(
+                url_params.username
+                if url_params
+                else (default_user if env_ro_pw else "")
+            ),
+            placeholder="read-only PostgreSQL user",
+            key="remote_db_user",
+        )
+        password = st.text_input(
+            "Password",
+            value="",
+            type="password",
+            key="remote_db_password",
+        )
+        if url_pw and username.strip() == (url_params.username if url_params else ""):
+            use_url_pw = st.checkbox(
+                "Use password from DATABASE_URL (secrets)",
+                value=True,
+                key="remote_use_url_pw",
+                help="Reads the password from the DATABASE_URL secret on the server without exposing it in the browser.",
             )
-
-        col1, col2 = st.columns(2)
-        test_clicked = col1.button("Test Connection", use_container_width=True)
-        connect_clicked = col2.button(
-            "Connect", type="primary", use_container_width=True
+        if env_ro_pw and username.strip() == default_user:
+            use_env_ro = st.checkbox(
+                "Use Secrets / .env read-only password",
+                value=True,
+                key="remote_use_env_ro",
+                help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
+            )
+        c_ssl, c_to = st.columns(2)
+        sslmode = c_ssl.selectbox(
+            "SSL Mode",
+            options=["require", "verify-full", "prefer", "disable"],
+            index=0,
+            key="remote_sslmode",
+        )
+        connect_timeout = int(
+            c_to.number_input(
+                "Timeout (s)",
+                min_value=2,
+                max_value=60,
+                value=10,
+                step=1,
+                key="remote_timeout",
+            )
         )
 
-        if test_clicked or connect_clicked:
-            resolved_password = (
-                url_pw
-                if use_url_pw
-                else (env_ro_pw if use_env_ro else password)
+    col1, col2 = st.columns(2)
+    test_clicked = col1.button("Test Connection", use_container_width=True)
+    connect_clicked = col2.button("Connect", type="primary", use_container_width=True)
+
+    if test_clicked or connect_clicked:
+        resolved_password = (
+            url_pw
+            if use_url_pw
+            else (env_ro_pw if use_env_ro else password)
+        )
+        try:
+            params = ConnectionParams(
+                host=host,
+                port=int(port),
+                database=database,
+                username=username,
+                password=resolved_password,
+                connect_timeout=connect_timeout,
+                sslmode=sslmode,
             )
-            try:
-                params = ConnectionParams(
-                    host=host,
-                    port=int(port),
-                    database=database,
-                    username=username,
-                    password=resolved_password,
-                    connect_timeout=connect_timeout,
-                    sslmode=sslmode,
-                )
-            except ValueError as exc:
-                st.error(str(exc))
-            else:
-                if test_clicked:
-                    with st.spinner("Testing connection..."):
-                        res = service.test_connection(params)
-                    if res.success:
-                        st.success(res.message)
-                    else:
-                        st.error(res.message)
-                elif connect_clicked:
-                    with st.spinner("Connecting and inspecting schema..."):
-                        res = service.connect_database(params)
-                    if res.success:
-                        st.success(res.message)
-                    else:
-                        st.error(res.message)
+        except ValueError as exc:
+            st.error(str(exc))
+        else:
+            if test_clicked:
+                with st.spinner("Testing connection..."):
+                    res = service.test_connection(params)
+                if res.success:
+                    st.toast(res.message)
+                else:
+                    st.error(res.message)
+            elif connect_clicked:
+                was_connected = service.is_connected
+                with st.spinner("Connecting and inspecting schema..."):
+                    res = service.connect_database(params)
+                if res.success:
+                    action_label = "Switched to" if was_connected else "Connected to"
+                    st.session_state["_pending_toast"] = (
+                        f"{action_label} database '{params.database}' successfully."
+                    )
+                    st.session_state["_conn_expander_open"] = False
+                    st.rerun()
+                else:
+                    st.error(res.message)
+
+
+def _render_sidebar(service: CopilotSessionService) -> str:
+    with st.sidebar:
+        st.markdown('<div class="insight-brand">InsightDB</div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="insight-sub">Text-to-SQL Copilot</div>',
+            unsafe_allow_html=True,
+        )
+
+        if st.button("New Query", type="primary", use_container_width=True):
+            service.clear_conversation()
+            st.session_state["active_nav"] = "Copilot"
+            st.rerun()
+
+        nav = st.radio(
+            "Navigation",
+            options=["Copilot", "Chat History", "Evaluation"],
+            key="active_nav",
+            label_visibility="collapsed",
+        )
+
+        st.divider()
 
         if service.is_connected:
-            st.success(f"Connected: {service.current_connection_summary}")
+            st.caption(f"Active DB: {service.current_database}")
+        else:
+            st.caption("Active DB: Not connected")
+
+        if "_conn_expander_open" not in st.session_state:
+            st.session_state["_conn_expander_open"] = not service.is_connected
+
+        expander_label = "Change Database" if service.is_connected else "Connect Database"
+        with st.expander(expander_label, expanded=st.session_state["_conn_expander_open"]):
+            _render_connection_form(service)
+
+        if service.is_connected:
             c_disc, c_clr = st.columns(2)
             if c_disc.button("Disconnect", use_container_width=True):
                 service.disconnect_database()
+                st.session_state["_conn_expander_open"] = True
+                st.session_state["_pending_toast"] = "Database disconnected."
                 st.rerun()
             if c_clr.button("Reset Chat", use_container_width=True):
                 service.clear_conversation()
                 st.rerun()
 
             if service.current_schema is not None:
-                st.divider()
-                st.subheader("Schema")
-                if not service.current_schema.tables:
-                    st.warning(
-                        f"Connected database '{service.current_database}' has no tables. "
-                        "On Neon, do not use the default 'neondb' database — connect to a "
-                        "seeded database: company_a_db, food_delivery_db, shopsphere_db "
-                        "or saas_business_db."
-                    )
-                _render_schema_sidebar(service.current_schema)
-        else:
-            st.info("Not connected to any database.")
+                with st.expander("Schema Explorer", expanded=False):
+                    if not service.current_schema.tables:
+                        st.warning(
+                            f"Connected database '{service.current_database}' has no tables. "
+                            "On Neon, select company_a_db, food_delivery_db, shopsphere_db, or saas_business_db."
+                        )
+                    _render_schema_sidebar(service.current_schema)
+
+    return nav
 
 
 def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
     """Extract clean selectable options from clarification questions for tick-mark UI."""
-    import re
-
     options: list[str] = []
     for q in clarification_questions:
-        # Extract parenthetical examples like "(e.g., revenue, order count)"
         eg_match = re.search(r"\((?:e\.g\.,?|such as|like)?\s*([^)]+)\)", q, flags=re.IGNORECASE)
         if eg_match:
             raw_items = re.split(r",|\bor\b", eg_match.group(1))
@@ -308,13 +457,11 @@ def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
                 if cleaned and cleaned not in options:
                     options.append(cleaned)
 
-        # Handle yes/no style questions ("Should cancelled or refunded orders be included...")
         if re.match(r"^(should|do you want to include|would you like to include)\b", q.strip(), flags=re.IGNORECASE):
             for yn in (f"Yes — {q.rstrip('?')}", f"No — exclude in: {q.rstrip('?')}"):
                 if yn not in options:
                     options.append(yn)
 
-        # Handle "X or Y" phrasing when no e.g. list was found
         if not eg_match and " or " in q.lower():
             or_match = re.search(r"(?:by|between|for)\s+([a-zA-Z0-9_ ]+\s+or\s+[a-zA-Z0-9_ ,]+)\??$", q, flags=re.IGNORECASE)
             if or_match:
@@ -323,13 +470,11 @@ def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
                     if cleaned and cleaned not in options:
                         options.append(cleaned)
 
-        # Timeframe / date-range questions without explicit (e.g., ...)
         if re.search(r"\b(timeframe|date range|period|which months?|which years?)\b", q, flags=re.IGNORECASE):
             for tf in ("All time", "2026 only", "2025 only", "Last 6 months"):
                 if tf not in options:
                     options.append(tf)
 
-        # Metric / ranking questions without explicit (e.g., ...)
         if not options and re.search(r"\b(metric|rank|define\s+['\"]?(best|top))\b", q, flags=re.IGNORECASE):
             for m in ("Total revenue", "Order count", "Average rating"):
                 if m not in options:
@@ -353,10 +498,10 @@ def _render_response_card(
     turn_idx: int = 0,
 ) -> None:
     if resp.resolved_question and resp.resolved_question != resp.user_question:
-        st.caption(f"✅ Resolved intent ({resp.intent_type}): {resp.resolved_question}")
+        st.caption(f"Resolved intent ({resp.intent_type}): {resp.resolved_question}")
 
     if resp.status == "clarification_needed":
-        st.warning(f"❓ {resp.ambiguity_reason or 'Clarification needed before generating SQL.'}")
+        st.warning(resp.ambiguity_reason or "Clarification needed before generating SQL.")
         for q in resp.clarification_questions:
             st.markdown(f"- {q}")
 
@@ -365,16 +510,16 @@ def _render_response_card(
             with st.form(f"clarify_form_{turn_idx}"):
                 selected: list[str] = []
                 if tick_options:
-                    st.markdown("**Tick your choice(s):**")
+                    st.markdown("**Select option(s):**")
                     for opt_i, opt in enumerate(tick_options):
                         if st.checkbox(opt, key=f"clarify_chk_{turn_idx}_{opt_i}"):
                             selected.append(opt)
                 custom_note = st.text_input(
-                    "Or type a custom clarification:",
+                    "Or enter a custom clarification:",
                     key=f"clarify_txt_{turn_idx}",
                     placeholder="e.g. By total revenue from paid orders",
                 )
-                apply_btn = st.form_submit_button("✅ Apply Clarification", type="primary")
+                apply_btn = st.form_submit_button("Apply Clarification", type="primary")
 
             if apply_btn:
                 parts = selected + ([custom_note.strip()] if custom_note.strip() else [])
@@ -385,49 +530,44 @@ def _render_response_card(
                     st.rerun()
         return
 
-    if resp.status == "cannot_determine":
-        st.error(f"❌ {resp.error_message or 'Cannot answer from the connected schema.'}")
+    if resp.status in ("cannot_determine", "failed"):
+        st.error(resp.error_message or "Query could not be executed on the selected database.")
         return
-
-    if resp.status == "failed":
-        # Error only: never show generated SQL or any result for a failed
-        # (e.g. cross-database) question.
-        st.error(f"❌ {resp.error_message or 'Query could not be executed on the selected database.'}")
-        return
-
-    if resp.generated_sql:
-        st.markdown("**Generated SQL**")
-        st.code(resp.generated_sql, language="sql")
-
-    meta_cols = st.columns(2)
-    if resp.explanation:
-        meta_cols[0].markdown(f"**Explanation:** {resp.explanation}")
-    if resp.tables_used or resp.columns_used:
-        meta_cols[1].markdown(
-            f"**Tables:** {', '.join(resp.tables_used) or '—'}  \n"
-            f"**Columns:** {', '.join(resp.columns_used) or '—'}"
-        )
-
-    if resp.assumptions:
-        st.caption("Assumptions: " + "; ".join(resp.assumptions))
 
     report = resp.verification_report
+    exec_res = report.final_execution_result if report is not None else None
+
+    if exec_res is not None and exec_res.success:
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Rows Returned", exec_res.total_rows)
+        m2.metric("Execution Time", f"{exec_res.execution_time_ms:.1f} ms")
+        m3.metric("Corrections", report.corrections_attempted if report else 0)
+
+        if exec_res.rows:
+            df = pd.DataFrame(exec_res.rows, columns=exec_res.columns)
+            st.dataframe(df, hide_index=True, use_container_width=True)
+        else:
+            st.info("Query executed successfully and returned 0 rows.")
+    elif resp.error_message:
+        st.error(resp.error_message)
+
+    if resp.generated_sql:
+        with st.expander("Generated SQL", expanded=is_latest):
+            st.code(resp.generated_sql, language="sql")
+
+    if resp.explanation or resp.tables_used or resp.columns_used or resp.assumptions:
+        with st.expander("Explanation & Metadata", expanded=False):
+            if resp.explanation:
+                st.markdown(resp.explanation)
+            if resp.tables_used or resp.columns_used:
+                st.markdown(
+                    f"**Tables:** {', '.join(resp.tables_used) or 'None'}  \n"
+                    f"**Columns:** {', '.join(resp.columns_used) or 'None'}"
+                )
+            if resp.assumptions:
+                st.caption("Assumptions: " + "; ".join(resp.assumptions))
+
     if report is not None:
-        exec_res = report.final_execution_result
-        if exec_res is not None and exec_res.success:
-            m1, m2, m3 = st.columns(3)
-            m1.metric("Rows Returned", exec_res.total_rows)
-            m2.metric("Execution Time", f"{exec_res.execution_time_ms:.1f} ms")
-            m3.metric("Corrections", report.corrections_attempted)
-
-            if exec_res.rows:
-                df = pd.DataFrame(exec_res.rows, columns=exec_res.columns)
-                st.dataframe(df, hide_index=True, use_container_width=True)
-            else:
-                st.info("Query executed successfully and returned 0 rows.")
-        elif resp.error_message:
-            st.error(resp.error_message)
-
         with st.expander(f"Verification ({report.overall_status})", expanded=False):
             st.write(f"**Checks performed:** {', '.join(report.checks_performed) or 'None'}")
             if report.detected_issues:
@@ -439,13 +579,56 @@ def _render_response_card(
                 for item in report.correction_history:
                     st.json(item)
             st.caption(report.verification_note)
-    elif resp.error_message:
-        st.error(resp.error_message)
 
 
 def _render_copilot_tab(service: CopilotSessionService) -> None:
+    st.subheader("Ask your database")
+
     if not service.is_connected:
-        st.info("Connect to a PostgreSQL database in the sidebar to start asking questions.")
+        st.info("Open Connect Database in the sidebar to connect to PostgreSQL and start querying.")
+
+    with st.form("query_form", clear_on_submit=True):
+        q_col, btn_col = st.columns([5, 1])
+        question = q_col.text_input(
+            "Natural-language question",
+            placeholder="Ask a question or follow up on the previous query...",
+            disabled=not service.is_connected,
+            label_visibility="collapsed",
+        )
+        submitted = btn_col.form_submit_button(
+            "Run Query",
+            type="primary",
+            disabled=not service.is_connected,
+            use_container_width=True,
+        )
+
+    if submitted and question.strip():
+        with st.spinner("Analyzing question, validating SQL, and executing safely..."):
+            service.ask(question.strip())
+        st.rerun()
+
+    if service.is_connected and not service.chat_log:
+        samples = SAMPLE_QUESTIONS.get(service.current_database or "", [])
+        if samples:
+            st.caption("Sample questions for this database:")
+            s_cols = st.columns(len(samples))
+            for idx, sample_q in enumerate(samples):
+                if s_cols[idx].button(sample_q, key=f"sample_q_{idx}", use_container_width=True):
+                    with st.spinner("Analyzing question, validating SQL, and executing safely..."):
+                        service.ask(sample_q)
+                    st.rerun()
+
+    if not service.chat_log and service.is_connected:
+        st.markdown(
+            '<div class="insight-card">'
+            "<strong>Ready to query</strong><br/>"
+            '<span style="color:#64748B;font-size:0.88rem;">'
+            "Type a business question above or select a sample question. "
+            "Follow-up questions preserve context within the active database."
+            "</span></div>",
+            unsafe_allow_html=True,
+        )
+        return
 
     total_turns = len(service.chat_log)
     for idx, entry in enumerate(service.chat_log):
@@ -459,24 +642,9 @@ def _render_copilot_tab(service: CopilotSessionService) -> None:
                 turn_idx=idx,
             )
 
-    with st.form("query_form", clear_on_submit=True):
-        question = st.text_input(
-            "Ask a business question (or follow up on the previous query):",
-            placeholder="e.g. Show top 5 customers by revenue for paid orders",
-            disabled=not service.is_connected,
-        )
-        submitted = st.form_submit_button(
-            "Submit Query", type="primary", disabled=not service.is_connected
-        )
-
-    if submitted and question.strip():
-        with st.spinner("Analyzing question, validating SQL, and executing safely..."):
-            service.ask(question.strip())
-        st.rerun()
-
 
 def _render_history_tab(service: CopilotSessionService) -> None:
-    st.subheader("Session Query History")
+    st.subheader("Chat History")
     if not service.history:
         st.info("No queries executed in this session yet.")
         return
@@ -504,7 +672,7 @@ def _render_history_tab(service: CopilotSessionService) -> None:
 
 
 def _render_evaluation_tab() -> None:
-    st.subheader("Benchmark Evaluation (Phase 7)")
+    st.subheader("Benchmark Evaluation")
     if not REPORT_JSON_PATH.exists():
         st.warning(
             "No benchmark report found yet. Run `python scripts/run_benchmark.py` "
@@ -514,12 +682,16 @@ def _render_evaluation_tab() -> None:
 
     data: dict[str, Any] = json.loads(REPORT_JSON_PATH.read_text(encoding="utf-8"))
     st.caption(
-        f"Database: `{data.get('database_name')}` | Model: `{data.get('model')}` | "
-        f"Generated: `{data.get('generated_at_utc')}`"
+        f"Database: {data.get('database_name')} | Model: {data.get('model')} | "
+        f"Generated: {data.get('generated_at_utc')}"
     )
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Overall Accuracy", f"{data.get('overall_accuracy_pct', 0)}%", f"{data.get('passed_cases')}/{data.get('total_cases')} passed")
+    c1.metric(
+        "Overall Accuracy",
+        f"{data.get('overall_accuracy_pct', 0)}%",
+        f"{data.get('passed_cases')}/{data.get('total_cases')} passed",
+    )
     c2.metric("Execution Success", f"{data.get('execution_success_rate_pct', 0)}%")
     c3.metric("Avg Latency", f"{data.get('avg_latency_ms', 0)} ms")
     cost = data.get("total_estimated_cost_usd")
@@ -573,24 +745,47 @@ def _render_evaluation_tab() -> None:
 
 def main() -> None:
     st.set_page_config(
-        page_title="AI Text-to-SQL Copilot",
+        page_title="InsightDB — AI Text-to-SQL Copilot",
         layout="wide",
         initial_sidebar_state="expanded",
     )
-    st.title("AI Text-to-SQL Copilot")
-    st.caption("Schema-grounded, read-only PostgreSQL assistant with safety validation and verification.")
+    _inject_design_system()
+
+    pending_toast = st.session_state.pop("_pending_toast", None)
+    if pending_toast:
+        st.toast(pending_toast)
 
     service = _get_service()
-    _render_sidebar(service)
+    active_nav = _render_sidebar(service)
 
-    tab_copilot, tab_history, tab_eval = st.tabs(
-        ["Copilot", "Query History", "Evaluation"]
-    )
-    with tab_copilot:
+    hdr_left, hdr_right = st.columns([3, 1])
+    with hdr_left:
+        st.title("InsightDB — AI Text-to-SQL Copilot")
+        st.caption("Ask questions. Explore your data.")
+    with hdr_right:
+        if service.is_connected:
+            tbl_count = len(service.current_schema.tables) if service.current_schema else 0
+            st.markdown(
+                f'<div style="text-align:right;padding-top:0.8rem;">'
+                f'<span class="insight-db-pill connected">'
+                f"Connected: {service.current_database} ({tbl_count} tables)"
+                f"</span></div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div style="text-align:right;padding-top:0.8rem;">'
+                '<span class="insight-db-pill disconnected">'
+                "No database connected"
+                "</span></div>",
+                unsafe_allow_html=True,
+            )
+
+    if active_nav == "Copilot":
         _render_copilot_tab(service)
-    with tab_history:
+    elif active_nav == "Chat History":
         _render_history_tab(service)
-    with tab_eval:
+    else:
         _render_evaluation_tab()
 
 
