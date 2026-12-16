@@ -725,40 +725,84 @@ def _render_sidebar(service: CopilotSessionService) -> str:
     return nav
 
 
-def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
+def _clean_tick_option(raw: str) -> str:
+    """Normalize an extracted clarification choice into a clean checkbox label."""
+    cleaned = raw.strip(" .?\"'•-")
+    cleaned = re.sub(r"^(?:by|as|between|from|with|whether\s+to|include)\s+", "", cleaned, flags=re.IGNORECASE).strip()
+    if not cleaned:
+        return ""
+    return cleaned[0].upper() + cleaned[1:]
+
+
+def _split_option_phrase(phrase: str) -> list[str]:
+    """Split a natural-language option list like 'A, B, or C' into individual options."""
+    normalized = re.sub(r",?\s+\bor\b\s+", ",", phrase, flags=re.IGNORECASE)
+    parts = [p.strip() for p in normalized.split(",")]
+    return [c for c in (_clean_tick_option(p) for p in parts) if c and len(c) <= 80]
+
+
+def _extract_tick_options(
+    clarification_questions: list[str],
+    ambiguity_reason: str | None = None,
+) -> list[str]:
     """Extract clean selectable options from clarification questions for tick-mark UI."""
     options: list[str] = []
+
+    def _add(opt: str) -> None:
+        if opt and opt not in options:
+            options.append(opt)
+
     for q in clarification_questions:
-        eg_match = re.search(r"\((?:e\.g\.,?|such as|like)?\s*([^)]+)\)", q, flags=re.IGNORECASE)
+        q_stripped = q.strip()
+
+        # 1. Parenthetical examples: "(e.g., quantity sold, revenue)"
+        eg_match = re.search(r"\((?:e\.g\.,?|such as|like)?\s*([^)]+)\)", q_stripped, flags=re.IGNORECASE)
         if eg_match:
-            raw_items = re.split(r",|\bor\b", eg_match.group(1))
-            for item in raw_items:
-                cleaned = item.strip(" .?\"'")
-                if cleaned and cleaned not in options:
-                    options.append(cleaned)
+            for item in _split_option_phrase(eg_match.group(1)):
+                _add(item)
 
-        if re.match(r"^(should|do you want to include|would you like to include)\b", q.strip(), flags=re.IGNORECASE):
-            for yn in (f"Yes — {q.rstrip('?')}", f"No — exclude in: {q.rstrip('?')}"):
-                if yn not in options:
-                    options.append(yn)
+        # 2. Colon-introduced choices: "...: by quantity sold or by revenue?"
+        colon_matched = False
+        if ":" in q_stripped:
+            after_colon = q_stripped.split(":", 1)[1].rstrip("?. ")
+            if "," in after_colon or re.search(r"\bor\b", after_colon, flags=re.IGNORECASE):
+                colon_matched = True
+                for item in _split_option_phrase(after_colon):
+                    _add(item)
 
-        if not eg_match and " or " in q.lower():
-            or_match = re.search(r"(?:by|between|for)\s+([a-zA-Z0-9_ ]+\s+or\s+[a-zA-Z0-9_ ,]+)\??$", q, flags=re.IGNORECASE)
-            if or_match:
-                for item in re.split(r",|\bor\b", or_match.group(1)):
-                    cleaned = item.strip(" .?\"'")
-                    if cleaned and cleaned not in options:
-                        options.append(cleaned)
+        # 3. "Do you mean X, Y, or Z?" / "define ... as/by X or Y?" / "by X or Y?"
+        if not colon_matched:
+            mean_match = re.search(
+                r"(?:do you mean|means?|prefer|rank(?:ed)? by|defined? (?:by|as)|by|between)\s+([^?]+)\??$",
+                q_stripped,
+                flags=re.IGNORECASE,
+            )
+            if mean_match and ("," in mean_match.group(1) or re.search(r"\bor\b", mean_match.group(1), flags=re.IGNORECASE)):
+                for item in _split_option_phrase(mean_match.group(1)):
+                    _add(item)
 
-        if re.search(r"\b(timeframe|date range|period|which months?|which years?)\b", q, flags=re.IGNORECASE):
+        # 4. Yes/No clarification questions
+        if re.match(r"^(should|do you want to include|would you like to include)\b", q_stripped, flags=re.IGNORECASE):
+            _add(f"Yes — {q_stripped.rstrip('?')}")
+            _add(f"No — exclude in: {q_stripped.rstrip('?')}")
+
+        # 5. Timeframe / date range questions
+        if re.search(r"\b(timeframe|date range|period|which months?|which years?)\b", q_stripped, flags=re.IGNORECASE):
             for tf in ("All time", "2026 only", "2025 only", "Last 6 months"):
-                if tf not in options:
-                    options.append(tf)
+                _add(tf)
 
-        if not options and re.search(r"\b(metric|rank|define\s+['\"]?(best|top))\b", q, flags=re.IGNORECASE):
-            for m in ("Total revenue", "Order count", "Average rating"):
-                if m not in options:
-                    options.append(m)
+    if not options:
+        combined_text = " ".join(clarification_questions + ([ambiguity_reason] if ambiguity_reason else []))
+        if re.search(r"\b(metric|rank|best|top|sales|revenue|quantity|orders|spending|rating)\b", combined_text, flags=re.IGNORECASE):
+            for cue, label in (
+                ("revenue", "By total revenue"),
+                ("spending", "By highest total spending"),
+                ("quantity", "By quantity sold"),
+                ("order", "By order count"),
+                ("rating", "By average rating"),
+            ):
+                if cue in combined_text.lower():
+                    _add(label)
 
     if not options and clarification_questions:
         options = [
@@ -788,7 +832,10 @@ def _render_response_card(
             st.markdown(f"- {q}")
 
         if is_latest and service is not None:
-            tick_options = _extract_tick_options(resp.clarification_questions)
+            tick_options = _extract_tick_options(
+                resp.clarification_questions,
+                ambiguity_reason=resp.ambiguity_reason,
+            )
             with st.form(f"clarify_form_{turn_idx}"):
                 selected: list[str] = []
                 if tick_options:
