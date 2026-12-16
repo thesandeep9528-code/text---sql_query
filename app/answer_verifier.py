@@ -406,18 +406,26 @@ class AnswerVerifier:
         self._detector = ambiguity_detector or AmbiguityDetector()
         self._generator = sql_generator or SQLGenerator()
         self._correction_client = correction_client
+        self._explicit_api_key = api_key
         self._api_key = api_key if api_key is not None else os.getenv("OPENAI_API_KEY")
         self._model = model or os.getenv("OPENAI_MODEL") or DEFAULT_OPENAI_MODEL
+
+    def _resolve_api_key(self) -> str | None:
+        if self._explicit_api_key is not None:
+            return self._explicit_api_key
+        return os.getenv("OPENAI_API_KEY") or self._api_key
 
     def _get_correction_client(self) -> Any:
         if self._correction_client is not None:
             return self._correction_client
-        if not self._api_key or not self._api_key.strip():
+        resolved_key = self._resolve_api_key()
+        if not resolved_key or not resolved_key.strip():
             raise ValueError("OPENAI_API_KEY is missing for self-correction.")
         from openai import OpenAI
 
+        self._api_key = resolved_key.strip()
         self._correction_client = OpenAI(
-            api_key=self._api_key.strip(), timeout=30.0
+            api_key=self._api_key, timeout=30.0
         )
         return self._correction_client
 
@@ -429,8 +437,9 @@ class AnswerVerifier:
         issues: list[str],
     ) -> tuple[bool, str | None, str | None]:
         """Request a single SQL correction from the LLM. Returns (can_answer, sql, error)."""
+        resolved_key = self._resolve_api_key()
         if self._correction_client is None and (
-            not self._api_key or not self._api_key.strip()
+            not resolved_key or not resolved_key.strip()
         ):
             return False, None, "OPENAI_API_KEY is missing; cannot attempt correction."
 

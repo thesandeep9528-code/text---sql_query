@@ -202,6 +202,7 @@ class SQLGenerator:
         client: Any | None = None,
         timeout: float = 30.0,
     ) -> None:
+        self._explicit_api_key = api_key
         self._api_key = api_key if api_key is not None else os.getenv("OPENAI_API_KEY")
         self._model = (
             model
@@ -215,14 +216,21 @@ class SQLGenerator:
     def model(self) -> str:
         return self._model
 
+    def _resolve_api_key(self) -> str | None:
+        if self._explicit_api_key is not None:
+            return self._explicit_api_key
+        return os.getenv("OPENAI_API_KEY") or self._api_key
+
     def _get_client(self) -> Any:
         if self._client is not None:
             return self._client
-        if not self._api_key or not self._api_key.strip():
+        resolved_key = self._resolve_api_key()
+        if not resolved_key or not resolved_key.strip():
             raise ValueError("OPENAI_API_KEY is missing.")
         from openai import OpenAI
 
-        self._client = OpenAI(api_key=self._api_key.strip(), timeout=self._timeout)
+        self._api_key = resolved_key.strip()
+        self._client = OpenAI(api_key=self._api_key, timeout=self._timeout)
         return self._client
 
     def generate_sql(

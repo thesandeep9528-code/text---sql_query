@@ -114,7 +114,18 @@ SAMPLE_QUESTIONS: dict[str, list[str]] = {
 }
 
 
+def _sync_runtime_secrets() -> None:
+    """Ensure Streamlit secrets and session API key are mirrored into os.environ."""
+    for k, v in _read_all_secrets().items():
+        if k not in os.environ and v:
+            os.environ[k] = v
+    session_key = st.session_state.get("_session_openai_api_key", "")
+    if session_key and not os.getenv("OPENAI_API_KEY"):
+        os.environ["OPENAI_API_KEY"] = str(session_key).strip()
+
+
 def _get_service() -> CopilotSessionService:
+    _sync_runtime_secrets()
     if "copilot_service" not in st.session_state:
         st.session_state.copilot_service = CopilotSessionService()
     return st.session_state.copilot_service
@@ -709,6 +720,20 @@ def _render_sidebar(service: CopilotSessionService) -> str:
                             "On Neon, select company_a_db, food_delivery_db, shopsphere_db, or saas_business_db."
                         )
                     _render_schema_sidebar(service.current_schema)
+
+        if not _get_secret("OPENAI_API_KEY"):
+            with st.expander("OpenAI API Key", expanded=False):
+                api_input = st.text_input(
+                    "OPENAI_API_KEY",
+                    value=st.session_state.get("_session_openai_api_key", ""),
+                    type="password",
+                    placeholder="sk-...",
+                    key="sidebar_openai_key_input",
+                )
+                if api_input.strip():
+                    st.session_state["_session_openai_api_key"] = api_input.strip()
+                    os.environ["OPENAI_API_KEY"] = api_input.strip()
+                    st.caption("API key active for this session.")
 
     return nav
 
