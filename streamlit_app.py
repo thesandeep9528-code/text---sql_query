@@ -1,8 +1,7 @@
-"""AI Text-to-SQL Copilot — Streamlit Frontend (Professional Redesign)."""
+"""AI Text-to-SQL Copilot — Streamlit Frontend (Phase 8)."""
 
 from __future__ import annotations
 
-import hmac
 import json
 import os
 from pathlib import Path
@@ -17,40 +16,17 @@ from app.copilot_service import CopilotResponse, CopilotSessionService
 
 load_dotenv()
 
+# Mirror top-level Streamlit Secrets into os.environ for backend services.
+# Non-string scalars (e.g. unquoted port numbers in secrets.toml) are
+# stringified, otherwise they would be silently dropped on Streamlit Cloud.
+try:
+    for _k, _v in st.secrets.items():
+        if _k not in os.environ and isinstance(_v, (str, int, float, bool)):
+            os.environ[_k] = str(_v)
+except Exception:
+    pass
+
 REPORT_JSON_PATH = Path(__file__).resolve().parent / "reports" / "company_a_benchmark_report.json"
-
-DEFAULT_LOGIN_USERNAME = "demo"
-DEFAULT_LOGIN_PASSWORD = "demo123"
-
-
-def _expected_login_credentials() -> tuple[str, str]:
-    username = (os.getenv("APP_LOGIN_USERNAME") or DEFAULT_LOGIN_USERNAME).strip()
-    password = os.getenv("APP_LOGIN_PASSWORD") or DEFAULT_LOGIN_PASSWORD
-    return username, password
-
-
-def _credentials_valid(username: str, password: str) -> bool:
-    expected_user, expected_password = _expected_login_credentials()
-    user_ok = hmac.compare_digest(
-        (username or "").strip().lower(), expected_user.strip().lower()
-    )
-    password_ok = hmac.compare_digest(password or "", expected_password)
-    return user_ok and password_ok
-
-
-def _is_authenticated() -> bool:
-    return bool(st.session_state.get("authenticated"))
-
-
-def _autofill_demo_credentials() -> None:
-    username, password = _expected_login_credentials()
-    st.session_state["login_username"] = username
-    st.session_state["login_password"] = password
-
-
-def _logout() -> None:
-    st.session_state.clear()
-    st.rerun()
 
 
 def _get_service() -> CopilotSessionService:
@@ -59,115 +35,11 @@ def _get_service() -> CopilotSessionService:
     return st.session_state.copilot_service
 
 
-def _show_toast(message: str, type_: str = "success") -> None:
-    """Display a temporary toast notification."""
-    toast_key = f"_toast_{type_}"
-    if toast_key not in st.session_state:
-        st.session_state[toast_key] = []
-    st.session_state[toast_key].append(message)
-
-
-def _render_toasts() -> None:
-    """Render any pending toast notifications."""
-    for toast_type in ("success", "error", "warning", "info"):
-        key = f"_toast_{toast_type}"
-        if key in st.session_state and st.session_state[key]:
-            for msg in st.session_state[key]:
-                getattr(st, f"toast")(msg, icon="✅" if toast_type == "success" else "❌" if toast_type == "error" else "⚠️" if toast_type == "warning" else "ℹ️")
-            st.session_state[key] = []
-
-
-def _render_login() -> None:
-    st.markdown("""
-        <style>
-        .login-container {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 60vh;
-        }
-        .login-card {
-            background: #ffffff;
-            border: 1px solid #e5e7eb;
-            border-radius: 12px;
-            padding: 40px 48px;
-            width: 100%;
-            max-width: 400px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
-        }
-        .login-title {
-            font-size: 24px;
-            font-weight: 600;
-            color: #111827;
-            margin-bottom: 8px;
-            text-align: center;
-        }
-        .login-subtitle {
-            font-size: 14px;
-            color: #6b7280;
-            text-align: center;
-            margin-bottom: 32px;
-        }
-        .demo-credentials {
-            background: #f9fafb;
-            border: 1px solid #e5e7eb;
-            border-radius: 8px;
-            padding: 16px;
-            margin-bottom: 24px;
-            font-size: 13px;
-        }
-        .demo-credentials strong {
-            color: #374151;
-        }
-        .demo-credentials code {
-            background: #e5e7eb;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 12px;
-        }
-        </style>
-    """, unsafe_allow_html=True)
-
-    expected_user, expected_password = _expected_login_credentials()
-
-    st.markdown(f"""
-        <div class="login-container">
-            <div class="login-card">
-                <div class="login-title">Sign in to Text-to-SQL Copilot</div>
-                <div class="login-subtitle">Enterprise schema-grounded SQL assistant</div>
-                <div class="demo-credentials">
-                    <strong>Demo Credentials</strong><br>
-                    Username: <code>{expected_user}</code><br>
-                    Password: <code>{expected_password}</code>
-                </div>
-            </div>
-        </div>
-    """, unsafe_allow_html=True)
-
-    _, center, _ = st.columns([1.4, 1.2, 1.4])
-    with center:
-        username = st.text_input("Username", key="login_username", label_visibility="collapsed", placeholder="Username")
-        password = st.text_input("Password", type="password", key="login_password", label_visibility="collapsed", placeholder="Password")
-        st.button(
-            "Auto-fill Demo Credentials",
-            key="autofill_button",
-            use_container_width=True,
-            on_click=_autofill_demo_credentials,
-        )
-        if st.button("Sign In", type="primary", use_container_width=True, key="login_button"):
-            if _credentials_valid(username, password):
-                st.session_state["authenticated"] = True
-                st.session_state["auth_username"] = username.strip()
-                st.rerun()
-            else:
-                st.error("Invalid username or password.")
-
-
 def _render_schema_sidebar(schema: DatabaseSchema) -> None:
-    st.caption(f"Tables: {len(schema.tables)}")
+    st.caption(f"Tables discovered: {len(schema.tables)}")
     for table_name in sorted(schema.tables.keys()):
         tbl = schema.tables[table_name]
-        with st.expander(f"{tbl.name} ({len(tbl.columns)} columns)", expanded=False):
+        with st.expander(f"{tbl.name} ({len(tbl.columns)} cols)", expanded=False):
             pk_set = set(tbl.primary_keys)
             rows = [
                 {
@@ -182,37 +54,21 @@ def _render_schema_sidebar(schema: DatabaseSchema) -> None:
             if tbl.foreign_keys:
                 for fk in tbl.foreign_keys:
                     st.caption(
-                        f"FK: {', '.join(fk.constrained_columns)} → "
+                        f"FK: {', '.join(fk.constrained_columns)} -> "
                         f"{fk.referred_table}({', '.join(fk.referred_columns)})"
                     )
 
 
 def _render_sidebar(service: CopilotSessionService) -> None:
     with st.sidebar:
-        st.markdown(f"""
-            <div style="padding: 8px 0 16px 0; border-bottom: 1px solid #e5e7eb; margin-bottom: 16px;">
-                <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em;">User</div>
-                <div style="font-size: 14px; color: #111827; font-weight: 500;">{st.session_state.get('auth_username', '')}</div>
-            </div>
-        """, unsafe_allow_html=True)
-
-        if st.button("Sign Out", use_container_width=True, key="logout_button"):
-            _logout()
-
-        st.markdown("""
-            <div style="margin-top: 24px;">
-                <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">Database Connection</div>
-            </div>
-        """, unsafe_allow_html=True)
-
-        st.caption("Connect with a read-only PostgreSQL role.")
+        st.header("Database Connection")
+        st.caption("Connect with a non-superuser read-only PostgreSQL role.")
 
         mode = st.radio(
             "Connection Type",
             options=["Local Database", "Remote Database"],
             horizontal=True,
             key="db_conn_mode",
-            label_visibility="collapsed",
         )
 
         default_host = os.getenv("COMPANY_A_DB_HOST", "localhost")
@@ -228,7 +84,6 @@ def _render_sidebar(service: CopilotSessionService) -> None:
         connect_timeout = 5
 
         if mode == "Local Database":
-            st.markdown('<div style="margin-top: 12px;"></div>', unsafe_allow_html=True)
             host = st.text_input("Host", value=default_host, key="db_host")
             port = st.number_input(
                 "Port", min_value=1, max_value=65535, value=default_port, step=1, key="db_port"
@@ -255,6 +110,9 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                     help="Reads COMPANY_A_RO_DB_PASSWORD on the server without exposing it in the browser.",
                 )
         else:
+            # Optional DATABASE_URL / NEON_DATABASE_URL secret (Streamlit
+            # Cloud): prefill host/port/user so manually re-typing the
+            # Neon pooler host and password is not needed.
             url_params: ConnectionParams | None = None
             database_url = os.getenv("NEON_DATABASE_URL", "") or os.getenv("DATABASE_URL", "")
             if database_url:
@@ -265,13 +123,13 @@ def _render_sidebar(service: CopilotSessionService) -> None:
             if url_params is not None:
                 url_pw = url_params.password
                 st.caption(
-                    f"DATABASE_URL detected (host {url_params.host}, database {url_params.database}). "
-                    "Select the seeded database matching your question's domain."
+                    f"DATABASE_URL secret detected (host {url_params.host}, "
+                    f"database {url_params.database}). Pick the seeded database "
+                    "name below that matches your question's domain."
                 )
             remote_default_host = (
                 url_params.host if url_params else os.getenv("REMOTE_DB_HOST", "")
             )
-            st.markdown('<div style="margin-top: 12px;"></div>', unsafe_allow_html=True)
             host = st.text_input(
                 "Host / IP",
                 value=remote_default_host,
@@ -318,9 +176,9 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                 database = selected_remote_db
             if database.strip().lower() == "neondb":
                 st.warning(
-                    "'neondb' is Neon's default empty database (no tables). "
-                    "Select a seeded database: company_a_db, food_delivery_db, "
-                    "shopsphere_db or saas_business_db."
+                    "'neondb' is Neon's default EMPTY database (no tables). "
+                    "Select a seeded database instead: company_a_db, "
+                    "food_delivery_db, shopsphere_db or saas_business_db."
                 )
             username = st.text_input(
                 "Username",
@@ -370,10 +228,11 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                 )
             )
 
-        st.markdown('<div style="margin-top: 16px;"></div>', unsafe_allow_html=True)
         col1, col2 = st.columns(2)
         test_clicked = col1.button("Test Connection", use_container_width=True)
-        connect_clicked = col2.button("Connect", type="primary", use_container_width=True)
+        connect_clicked = col2.button(
+            "Connect", type="primary", use_container_width=True
+        )
 
         if test_clicked or connect_clicked:
             resolved_password = (
@@ -392,31 +251,25 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                     sslmode=sslmode,
                 )
             except ValueError as exc:
-                _show_toast(str(exc), "error")
+                st.error(str(exc))
             else:
                 if test_clicked:
                     with st.spinner("Testing connection..."):
                         res = service.test_connection(params)
                     if res.success:
-                        _show_toast(res.message, "success")
+                        st.success(res.message)
                     else:
-                        _show_toast(res.message, "error")
+                        st.error(res.message)
                 elif connect_clicked:
                     with st.spinner("Connecting and inspecting schema..."):
                         res = service.connect_database(params)
                     if res.success:
-                        _show_toast(res.message, "success")
+                        st.success(res.message)
                     else:
-                        _show_toast(res.message, "error")
+                        st.error(res.message)
 
         if service.is_connected:
-            st.markdown("""
-                <div style="margin-top: 16px; padding: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px;">
-                    <div style="font-size: 12px; color: #166534; font-weight: 500;">Connected</div>
-                    <div style="font-size: 13px; color: #166534; font-family: monospace; margin-top: 4px;">{summary}</div>
-                </div>
-            """.format(summary=service.current_connection_summary), unsafe_allow_html=True)
-
+            st.success(f"Connected: {service.current_connection_summary}")
             c_disc, c_clr = st.columns(2)
             if c_disc.button("Disconnect", use_container_width=True):
                 service.disconnect_database()
@@ -426,31 +279,27 @@ def _render_sidebar(service: CopilotSessionService) -> None:
                 st.rerun()
 
             if service.current_schema is not None:
-                st.markdown('<div style="margin-top: 20px;"></div>', unsafe_allow_html=True)
-                st.markdown("""
-                    <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 8px;">Schema</div>
-                """, unsafe_allow_html=True)
+                st.divider()
+                st.subheader("Schema")
                 if not service.current_schema.tables:
                     st.warning(
-                        f"Database '{service.current_database}' has no tables. "
+                        f"Connected database '{service.current_database}' has no tables. "
                         "On Neon, do not use the default 'neondb' database — connect to a "
                         "seeded database: company_a_db, food_delivery_db, shopsphere_db "
                         "or saas_business_db."
                     )
                 _render_schema_sidebar(service.current_schema)
         else:
-            st.markdown("""
-                <div style="margin-top: 16px; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px;">
-                    <div style="font-size: 13px; color: #6b7280;">Not connected to any database</div>
-                </div>
-            """, unsafe_allow_html=True)
+            st.info("Not connected to any database.")
 
 
 def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
+    """Extract clean selectable options from clarification questions for tick-mark UI."""
     import re
 
     options: list[str] = []
     for q in clarification_questions:
+        # Extract parenthetical examples like "(e.g., revenue, order count)"
         eg_match = re.search(r"\((?:e\.g\.,?|such as|like)?\s*([^)]+)\)", q, flags=re.IGNORECASE)
         if eg_match:
             raw_items = re.split(r",|\bor\b", eg_match.group(1))
@@ -459,11 +308,13 @@ def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
                 if cleaned and cleaned not in options:
                     options.append(cleaned)
 
+        # Handle yes/no style questions ("Should cancelled or refunded orders be included...")
         if re.match(r"^(should|do you want to include|would you like to include)\b", q.strip(), flags=re.IGNORECASE):
             for yn in (f"Yes — {q.rstrip('?')}", f"No — exclude in: {q.rstrip('?')}"):
                 if yn not in options:
                     options.append(yn)
 
+        # Handle "X or Y" phrasing when no e.g. list was found
         if not eg_match and " or " in q.lower():
             or_match = re.search(r"(?:by|between|for)\s+([a-zA-Z0-9_ ]+\s+or\s+[a-zA-Z0-9_ ,]+)\??$", q, flags=re.IGNORECASE)
             if or_match:
@@ -472,11 +323,13 @@ def _extract_tick_options(clarification_questions: list[str]) -> list[str]:
                     if cleaned and cleaned not in options:
                         options.append(cleaned)
 
+        # Timeframe / date-range questions without explicit (e.g., ...)
         if re.search(r"\b(timeframe|date range|period|which months?|which years?)\b", q, flags=re.IGNORECASE):
             for tf in ("All time", "2026 only", "2025 only", "Last 6 months"):
                 if tf not in options:
                     options.append(tf)
 
+        # Metric / ranking questions without explicit (e.g., ...)
         if not options and re.search(r"\b(metric|rank|define\s+['\"]?(best|top))\b", q, flags=re.IGNORECASE):
             for m in ("Total revenue", "Order count", "Average rating"):
                 if m not in options:
@@ -500,18 +353,10 @@ def _render_response_card(
     turn_idx: int = 0,
 ) -> None:
     if resp.resolved_question and resp.resolved_question != resp.user_question:
-        st.markdown(f"""
-            <div style="font-size: 13px; color: #059669; margin-bottom: 8px; padding: 8px 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px;">
-                Resolved intent ({resp.intent_type}): {resp.resolved_question}
-            </div>
-        """, unsafe_allow_html=True)
+        st.caption(f"✅ Resolved intent ({resp.intent_type}): {resp.resolved_question}")
 
     if resp.status == "clarification_needed":
-        st.markdown(f"""
-            <div style="font-size: 13px; color: #92400e; padding: 12px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; margin-bottom: 12px;">
-                {resp.ambiguity_reason or 'Clarification needed before generating SQL.'}
-            </div>
-        """, unsafe_allow_html=True)
+        st.warning(f"❓ {resp.ambiguity_reason or 'Clarification needed before generating SQL.'}")
         for q in resp.clarification_questions:
             st.markdown(f"- {q}")
 
@@ -520,7 +365,7 @@ def _render_response_card(
             with st.form(f"clarify_form_{turn_idx}"):
                 selected: list[str] = []
                 if tick_options:
-                    st.markdown("**Select your choice(s):**")
+                    st.markdown("**Tick your choice(s):**")
                     for opt_i, opt in enumerate(tick_options):
                         if st.checkbox(opt, key=f"clarify_chk_{turn_idx}_{opt_i}"):
                             selected.append(opt)
@@ -529,7 +374,7 @@ def _render_response_card(
                     key=f"clarify_txt_{turn_idx}",
                     placeholder="e.g. By total revenue from paid orders",
                 )
-                apply_btn = st.form_submit_button("Apply Clarification", type="primary")
+                apply_btn = st.form_submit_button("✅ Apply Clarification", type="primary")
 
             if apply_btn:
                 parts = selected + ([custom_note.strip()] if custom_note.strip() else [])
@@ -541,19 +386,13 @@ def _render_response_card(
         return
 
     if resp.status == "cannot_determine":
-        st.markdown(f"""
-            <div style="font-size: 13px; color: #b91c1c; padding: 12px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px;">
-                {resp.error_message or 'Cannot answer from the connected schema.'}
-            </div>
-        """, unsafe_allow_html=True)
+        st.error(f"❌ {resp.error_message or 'Cannot answer from the connected schema.'}")
         return
 
     if resp.status == "failed":
-        st.markdown(f"""
-            <div style="font-size: 13px; color: #b91c1c; padding: 12px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px;">
-                {resp.error_message or 'Query could not be executed on the selected database.'}
-            </div>
-        """, unsafe_allow_html=True)
+        # Error only: never show generated SQL or any result for a failed
+        # (e.g. cross-database) question.
+        st.error(f"❌ {resp.error_message or 'Query could not be executed on the selected database.'}")
         return
 
     if resp.generated_sql:
@@ -570,11 +409,7 @@ def _render_response_card(
         )
 
     if resp.assumptions:
-        st.markdown(f"""
-            <div style="font-size: 12px; color: #6b7280; margin-top: 8px; padding: 8px 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px;">
-                Assumptions: {"; ".join(resp.assumptions)}
-            </div>
-        """, unsafe_allow_html=True)
+        st.caption("Assumptions: " + "; ".join(resp.assumptions))
 
     report = resp.verification_report
     if report is not None:
@@ -589,19 +424,11 @@ def _render_response_card(
                 df = pd.DataFrame(exec_res.rows, columns=exec_res.columns)
                 st.dataframe(df, hide_index=True, use_container_width=True)
             else:
-                st.markdown("""
-                    <div style="font-size: 13px; color: #6b7280; padding: 16px; text-align: center; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px;">
-                        Query executed successfully — returned 0 rows
-                    </div>
-                """, unsafe_allow_html=True)
+                st.info("Query executed successfully and returned 0 rows.")
         elif resp.error_message:
-            st.markdown(f"""
-                <div style="font-size: 13px; color: #b91c1c; padding: 12px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px;">
-                    {resp.error_message}
-                </div>
-            """, unsafe_allow_html=True)
+            st.error(resp.error_message)
 
-        with st.expander(f"Verification Details ({report.overall_status})", expanded=False):
+        with st.expander(f"Verification ({report.overall_status})", expanded=False):
             st.write(f"**Checks performed:** {', '.join(report.checks_performed) or 'None'}")
             if report.detected_issues:
                 st.write("**Detected issues:**")
@@ -613,21 +440,12 @@ def _render_response_card(
                     st.json(item)
             st.caption(report.verification_note)
     elif resp.error_message:
-        st.markdown(f"""
-            <div style="font-size: 13px; color: #b91c1c; padding: 12px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px;">
-                {resp.error_message}
-            </div>
-        """, unsafe_allow_html=True)
+        st.error(resp.error_message)
 
 
 def _render_copilot_tab(service: CopilotSessionService) -> None:
     if not service.is_connected:
-        st.markdown("""
-            <div style="padding: 48px 24px; text-align: center; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px; margin-bottom: 24px;">
-                <div style="font-size: 18px; font-weight: 600; color: #111827; margin-bottom: 8px;">Connect to a database to begin</div>
-                <div style="font-size: 14px; color: #6b7280;">Use the sidebar to configure and connect to a PostgreSQL database. Once connected, you can ask business questions in natural language.</div>
-            </div>
-        """, unsafe_allow_html=True)
+        st.info("Connect to a PostgreSQL database in the sidebar to start asking questions.")
 
     total_turns = len(service.chat_log)
     for idx, entry in enumerate(service.chat_log):
@@ -642,15 +460,13 @@ def _render_copilot_tab(service: CopilotSessionService) -> None:
             )
 
     with st.form("query_form", clear_on_submit=True):
-        st.markdown('<div style="margin-bottom: 8px;"></div>', unsafe_allow_html=True)
         question = st.text_input(
-            "Ask a business question",
+            "Ask a business question (or follow up on the previous query):",
             placeholder="e.g. Show top 5 customers by revenue for paid orders",
             disabled=not service.is_connected,
-            label_visibility="collapsed",
         )
         submitted = st.form_submit_button(
-            "Run Query", type="primary", disabled=not service.is_connected, use_container_width=True
+            "Submit Query", type="primary", disabled=not service.is_connected
         )
 
     if submitted and question.strip():
@@ -660,17 +476,9 @@ def _render_copilot_tab(service: CopilotSessionService) -> None:
 
 
 def _render_history_tab(service: CopilotSessionService) -> None:
-    st.markdown("""
-        <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px;">Session Query History</div>
-    """, unsafe_allow_html=True)
-
+    st.subheader("Session Query History")
     if not service.history:
-        st.markdown("""
-            <div style="padding: 48px 24px; text-align: center; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 12px;">
-                <div style="font-size: 16px; font-weight: 500; color: #374151; margin-bottom: 4px;">No queries yet</div>
-                <div style="font-size: 13px; color: #6b7280;">Run queries in the Copilot tab to see history here.</div>
-            </div>
-        """, unsafe_allow_html=True)
+        st.info("No queries executed in this session yet.")
         return
 
     summary_rows = [
@@ -686,36 +494,22 @@ def _render_history_tab(service: CopilotSessionService) -> None:
     ]
     st.dataframe(pd.DataFrame(summary_rows), hide_index=True, use_container_width=True)
 
-    st.markdown('<div style="margin-top: 24px;"></div>', unsafe_allow_html=True)
-    st.markdown("""
-        <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px;">Query Details</div>
-    """, unsafe_allow_html=True)
-
     for idx, h in enumerate(service.history, start=1):
         if h.sql or h.error_message:
             with st.expander(f"{idx}. {h.question} [{h.status}]", expanded=False):
                 if h.sql and h.status not in ("failed", "cannot_determine"):
                     st.code(h.sql, language="sql")
                 if h.error_message:
-                    st.markdown(f"""
-                        <div style="font-size: 13px; color: #b91c1c; padding: 12px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px;">
-                            {h.error_message}
-                        </div>
-                    """, unsafe_allow_html=True)
+                    st.error(h.error_message)
 
 
 def _render_evaluation_tab() -> None:
-    st.markdown("""
-        <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 16px;">Benchmark Evaluation</div>
-    """, unsafe_allow_html=True)
-
+    st.subheader("Benchmark Evaluation (Phase 7)")
     if not REPORT_JSON_PATH.exists():
-        st.markdown("""
-            <div style="padding: 48px 24px; text-align: center; background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px;">
-                <div style="font-size: 16px; font-weight: 500; color: #92400e; margin-bottom: 8px;">No benchmark report found</div>
-                <div style="font-size: 13px; color: #92400e;">Run <code style="background: #fde68a; padding: 2px 6px; border-radius: 4px;">python scripts/run_benchmark.py</code> to generate evaluation metrics.</div>
-            </div>
-        """, unsafe_allow_html=True)
+        st.warning(
+            "No benchmark report found yet. Run `python scripts/run_benchmark.py` "
+            "to generate real evaluation metrics."
+        )
         return
 
     data: dict[str, Any] = json.loads(REPORT_JSON_PATH.read_text(encoding="utf-8"))
@@ -733,9 +527,7 @@ def _render_evaluation_tab() -> None:
 
     diff_metrics = data.get("difficulty_metrics", {})
     if diff_metrics:
-        st.markdown("""
-            <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin: 24px 0 12px 0;">Difficulty Breakdown</div>
-        """, unsafe_allow_html=True)
+        st.markdown("**Difficulty Breakdown**")
         diff_rows = [
             {
                 "Difficulty": level,
@@ -750,9 +542,7 @@ def _render_evaluation_tab() -> None:
 
     results = data.get("results", [])
     if results:
-        st.markdown("""
-            <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin: 24px 0 12px 0;">Benchmark Cases</div>
-        """, unsafe_allow_html=True)
+        st.markdown("**Benchmark Cases**")
         case_rows = [
             {
                 "ID": r["test_id"],
@@ -770,9 +560,7 @@ def _render_evaluation_tab() -> None:
 
         failed = [r for r in results if not r["passed"]]
         if failed:
-            st.markdown("""
-                <div style="font-size: 12px; color: #6b7280; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; margin: 24px 0 12px 0;">Failed Cases Detail</div>
-            """, unsafe_allow_html=True)
+            st.markdown("**Failed Cases Detail**")
             for f in failed:
                 with st.expander(f"{f['test_id']} ({f['difficulty']}): {f['question']}"):
                     st.write(f"**Failure reason:** {f.get('failure_reason')}")
@@ -783,530 +571,14 @@ def _render_evaluation_tab() -> None:
                         st.code(f["expected_sql"], language="sql")
 
 
-def _inject_custom_css() -> None:
-    """Inject professional enterprise SaaS styling."""
-    st.markdown("""
-        <style>
-        /* ===== CSS Custom Properties ===== */
-        :root {
-            --color-primary: #1d4ed8;
-            --color-primary-hover: #1e40af;
-            --color-primary-light: #eff6ff;
-            --color-success: #059669;
-            --color-success-light: #f0fdf4;
-            --color-warning: #d97706;
-            --color-warning-light: #fffbeb;
-            --color-error: #dc2626;
-            --color-error-light: #fef2f2;
-            --color-border: #e5e7eb;
-            --color-border-strong: #d1d5db;
-            --color-bg: #ffffff;
-            --color-bg-secondary: #f9fafb;
-            --color-bg-tertiary: #f3f4f6;
-            --color-text: #111827;
-            --color-text-secondary: #374151;
-            --color-text-muted: #6b7280;
-            --color-text-disabled: #9ca3af;
-            --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-            --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.03);
-            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -4px rgba(0, 0, 0, 0.03);
-            --radius-sm: 4px;
-            --radius-md: 6px;
-            --radius-lg: 8px;
-            --radius-xl: 12px;
-            --transition-fast: 150ms ease;
-            --transition-normal: 200ms ease;
-        }
-
-        /* ===== Global Typography ===== */
-        html, body, [class*="st-"] {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
-            font-size: 14px;
-            line-height: 1.5;
-            color: var(--color-text);
-        }
-
-        /* ===== Page Layout ===== */
-        .main .block-container {
-            padding-top: 24px;
-            padding-bottom: 32px;
-            max-width: 1200px;
-        }
-
-        .main {
-            background: var(--color-bg);
-        }
-
-        /* ===== Headings ===== */
-        h1 {
-            font-size: 28px !important;
-            font-weight: 700 !important;
-            color: var(--color-text) !important;
-            letter-spacing: -0.02em !important;
-            margin-bottom: 4px !important;
-        }
-
-        h2 {
-            font-size: 20px !important;
-            font-weight: 600 !important;
-            color: var(--color-text) !important;
-            letter-spacing: -0.01em !important;
-        }
-
-        h3 {
-            font-size: 16px !important;
-            font-weight: 600 !important;
-            color: var(--color-text) !important;
-        }
-
-        /* ===== Caption / Muted Text ===== */
-        .stCaption, [data-testid="stCaption"] {
-            font-size: 12px !important;
-            color: var(--color-text-muted) !important;
-            font-weight: 400 !important;
-        }
-
-        /* ===== Sidebar ===== */
-        section[data-testid="stSidebar"] {
-            background: var(--color-bg);
-            border-right: 1px solid var(--color-border);
-        }
-
-        section[data-testid="stSidebar"] > div {
-            padding-top: 24px;
-            padding-bottom: 24px;
-        }
-
-        section[data-testid="stSidebar"] .stButton > button {
-            border-radius: var(--radius-md) !important;
-            font-weight: 500 !important;
-            font-size: 13px !important;
-            height: 36px !important;
-            transition: all var(--transition-fast) !important;
-        }
-
-        section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
-            background: var(--color-primary) !important;
-            border-color: var(--color-primary) !important;
-        }
-
-        section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover {
-            background: var(--color-primary-hover) !important;
-            border-color: var(--color-primary-hover) !important;
-        }
-
-        section[data-testid="stSidebar"] .stButton > button:not([kind="primary"]) {
-            background: var(--color-bg) !important;
-            border: 1px solid var(--color-border) !important;
-            color: var(--color-text-secondary) !important;
-        }
-
-        section[data-testid="stSidebar"] .stButton > button:not([kind="primary"]):hover {
-            background: var(--color-bg-secondary) !important;
-            border-color: var(--color-border-strong) !important;
-        }
-
-        section[data-testid="stSidebar"] .stTextInput > div > div > input,
-        section[data-testid="stSidebar"] .stNumberInput > div > div > input,
-        section[data-testid="stSidebar"] .stSelectbox > div > div > div {
-            border-radius: var(--radius-md) !important;
-            border: 1px solid var(--color-border) !important;
-            background: var(--color-bg) !important;
-            font-size: 13px !important;
-            height: 36px !important;
-            transition: all var(--transition-fast) !important;
-        }
-
-        section[data-testid="stSidebar"] .stTextInput > div > div > input:focus,
-        section[data-testid="stSidebar"] .stNumberInput > div > div > input:focus,
-        section[data-testid="stSidebar"] .stSelectbox > div > div > div:focus-within {
-            border-color: var(--color-primary) !important;
-            box-shadow: 0 0 0 3px var(--color-primary-light) !important;
-        }
-
-        section[data-testid="stSidebar"] .stCheckbox > label {
-            font-size: 13px !important;
-            color: var(--color-text-secondary) !important;
-        }
-
-        section[data-testid="stSidebar"] .stRadio > div {
-            gap: 8px !important;
-        }
-
-        section[data-testid="stSidebar"] .stRadio > div > label {
-            font-size: 13px !important;
-            font-weight: 500 !important;
-            color: var(--color-text-secondary) !important;
-            padding: 8px 12px !important;
-            border-radius: var(--radius-md) !important;
-            border: 1px solid var(--color-border) !important;
-            background: var(--color-bg) !important;
-            transition: all var(--transition-fast) !important;
-        }
-
-        section[data-testid="stSidebar"] .stRadio > div > label[data-selected="true"] {
-            background: var(--color-primary-light) !important;
-            border-color: var(--color-primary) !important;
-            color: var(--color-primary) !important;
-        }
-
-        section[data-testid="stSidebar"] .stExpander {
-            border: 1px solid var(--color-border) !important;
-            border-radius: var(--radius-md) !important;
-            background: var(--color-bg) !important;
-        }
-
-        section[data-testid="stSidebar"] .stExpander > div:first-child {
-            font-size: 13px !important;
-            font-weight: 500 !important;
-            color: var(--color-text-secondary) !important;
-        }
-
-        section[data-testid="stSidebar"] .stDataFrame {
-            border: 1px solid var(--color-border) !important;
-            border-radius: var(--radius-md) !important;
-        }
-
-        section[data-testid="stSidebar"] hr,
-        section[data-testid="stSidebar"] .stDivider {
-            border-color: var(--color-border) !important;
-            margin: 16px 0 !important;
-        }
-
-        /* ===== Buttons ===== */
-        .stButton > button {
-            border-radius: var(--radius-md) !important;
-            font-weight: 500 !important;
-            font-size: 13px !important;
-            height: 38px !important;
-            padding: 0 16px !important;
-            transition: all var(--transition-fast) !important;
-        }
-
-        .stButton > button[kind="primary"] {
-            background: var(--color-primary) !important;
-            border-color: var(--color-primary) !important;
-            color: white !important;
-        }
-
-        .stButton > button[kind="primary"]:hover:not(:disabled) {
-            background: var(--color-primary-hover) !important;
-            border-color: var(--color-primary-hover) !important;
-        }
-
-        .stButton > button[kind="primary"]:disabled {
-            background: var(--color-bg-tertiary) !important;
-            border-color: var(--color-border) !important;
-            color: var(--color-text-disabled) !important;
-        }
-
-        .stButton > button:not([kind="primary"]) {
-            background: var(--color-bg) !important;
-            border: 1px solid var(--color-border) !important;
-            color: var(--color-text-secondary) !important;
-        }
-
-        .stButton > button:not([kind="primary"]):hover:not(:disabled) {
-            background: var(--color-bg-secondary) !important;
-            border-color: var(--color-border-strong) !important;
-        }
-
-        .stButton > button:focus-visible {
-            outline: none !important;
-            box-shadow: 0 0 0 3px var(--color-primary-light) !important;
-        }
-
-        /* ===== Form Submit Button ===== */
-        .stFormSubmitButton > button {
-            width: 100% !important;
-        }
-
-        /* ===== Inputs ===== */
-        .stTextInput > div > div > input,
-        .stTextArea > div > div > textarea,
-        .stNumberInput > div > div > input,
-        .stSelectbox > div > div > div {
-            border-radius: var(--radius-md) !important;
-            border: 1px solid var(--color-border) !important;
-            background: var(--color-bg) !important;
-            font-size: 14px !important;
-            height: 42px !important;
-            transition: all var(--transition-fast) !important;
-        }
-
-        .stTextInput > div > div > input:focus,
-        .stTextArea > div > div > textarea:focus,
-        .stNumberInput > div > div > input:focus,
-        .stSelectbox > div > div > div:focus-within {
-            border-color: var(--color-primary) !important;
-            box-shadow: 0 0 0 3px var(--color-primary-light) !important;
-        }
-
-        .stTextInput > label,
-        .stTextArea > label,
-        .stNumberInput > label,
-        .stSelectbox > label {
-            font-size: 13px !important;
-            font-weight: 500 !important;
-            color: var(--color-text-secondary) !important;
-            margin-bottom: 6px !important;
-        }
-
-        /* ===== Code Blocks ===== */
-        .stCodeBlock {
-            border-radius: var(--radius-md) !important;
-            border: 1px solid var(--color-border) !important;
-            background: #1e1e1e !important;
-        }
-
-        .stCodeBlock > div:first-child {
-            background: #252526 !important;
-            border-bottom: 1px solid #3c3c3c !important;
-            border-radius: var(--radius-md) var(--radius-md) 0 0 !important;
-            padding: 8px 12px !important;
-        }
-
-        .stCodeBlock code {
-            font-family: "JetBrains Mono", "Fira Code", "SF Mono", Menlo, monospace !important;
-            font-size: 12.5px !important;
-            line-height: 1.6 !important;
-        }
-
-        /* ===== DataFrames / Tables ===== */
-        .stDataFrame {
-            border: 1px solid var(--color-border) !important;
-            border-radius: var(--radius-md) !important;
-            overflow: hidden !important;
-        }
-
-        .stDataFrame [data-testid="stTable"] {
-            font-size: 12.5px !important;
-        }
-
-        .stDataFrame th {
-            background: var(--color-bg-secondary) !important;
-            font-weight: 600 !important;
-            font-size: 11.5px !important;
-            text-transform: uppercase !important;
-            letter-spacing: 0.05em !important;
-            color: var(--color-text-muted) !important;
-            border-bottom: 1px solid var(--color-border) !important;
-            padding: 10px 12px !important;
-        }
-
-        .stDataFrame td {
-            padding: 10px 12px !important;
-            border-bottom: 1px solid var(--color-border) !important;
-            font-size: 12.5px !important;
-        }
-
-        .stDataFrame tr:last-child td {
-            border-bottom: none !important;
-        }
-
-        .stDataFrame tr:hover td {
-            background: var(--color-bg-secondary) !important;
-        }
-
-        /* ===== Expanders ===== */
-        .stExpander {
-            border: 1px solid var(--color-border) !important;
-            border-radius: var(--radius-md) !important;
-            background: var(--color-bg) !important;
-            margin-bottom: 8px !important;
-        }
-
-        .stExpander > div:first-child {
-            font-size: 13px !important;
-            font-weight: 500 !important;
-            color: var(--color-text-secondary) !important;
-            padding: 12px 16px !important;
-            border-bottom: 1px solid var(--color-border) !important;
-        }
-
-        .stExpander > div:last-child {
-            padding: 16px !important;
-        }
-
-        .stExpander summary {
-            cursor: pointer !important;
-        }
-
-        /* ===== Chat Messages ===== */
-        [data-testid="stChatMessage"] {
-            padding: 12px 16px !important;
-            margin-bottom: 8px !important;
-        }
-
-        [data-testid="stChatMessage"] > div:first-child {
-            border-radius: var(--radius-lg) !important;
-        }
-
-        [data-testid="stChatMessage"][data-author="user"] > div:first-child {
-            background: var(--color-primary-light) !important;
-            border: 1px solid #bfdbfe !important;
-        }
-
-        [data-testid="stChatMessage"][data-author="assistant"] > div:first-child {
-            background: var(--color-bg) !important;
-            border: 1px solid var(--color-border) !important;
-        }
-
-        /* ===== Metrics ===== */
-        [data-testid="stMetric"] {
-            background: var(--color-bg) !important;
-            border: 1px solid var(--color-border) !important;
-            border-radius: var(--radius-md) !important;
-            padding: 16px !important;
-        }
-
-        [data-testid="stMetricLabel"] {
-            font-size: 11.5px !important;
-            font-weight: 500 !important;
-            text-transform: uppercase !important;
-            letter-spacing: 0.05em !important;
-            color: var(--color-text-muted) !important;
-        }
-
-        [data-testid="stMetricValue"] {
-            font-size: 22px !important;
-            font-weight: 700 !important;
-            color: var(--color-text) !important;
-        }
-
-        /* ===== Tabs ===== */
-        .stTabs [data-baseweb="tab-list"] {
-            gap: 4px !important;
-            background: var(--color-bg-secondary) !important;
-            padding: 4px !important;
-            border-radius: var(--radius-md) !important;
-            border: 1px solid var(--color-border) !important;
-        }
-
-        .stTabs [data-baseweb="tab"] {
-            font-size: 13px !important;
-            font-weight: 500 !important;
-            color: var(--color-text-muted) !important;
-            padding: 10px 20px !important;
-            border-radius: var(--radius-sm) !important;
-            background: transparent !important;
-            transition: all var(--transition-fast) !important;
-        }
-
-        .stTabs [data-baseweb="tab"][aria-selected="true"] {
-            background: var(--color-bg) !important;
-            color: var(--color-primary) !important;
-            box-shadow: var(--shadow-sm) !important;
-        }
-
-        .stTabs [data-baseweb="tab"]:hover:not([aria-selected="true"]) {
-            color: var(--color-text-secondary) !important;
-            background: var(--color-bg) !important;
-        }
-
-        /* ===== Spinner ===== */
-        .stSpinner > div {
-            border-top-color: var(--color-primary) !important;
-        }
-
-        /* ===== Alerts / Messages ===== */
-        .stAlert {
-            border-radius: var(--radius-md) !important;
-            border-width: 1px !important;
-            font-size: 13px !important;
-        }
-
-        .stAlert[data-baseweb="notification"] {
-            padding: 12px 16px !important;
-        }
-
-        /* ===== Divider ===== */
-        hr, .stDivider {
-            border-color: var(--color-border) !important;
-            margin: 16px 0 !important;
-        }
-
-        /* ===== Scrollbar ===== */
-        ::-webkit-scrollbar {
-            width: 8px;
-            height: 8px;
-        }
-
-        ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        ::-webkit-scrollbar-thumb {
-            background: var(--color-border-strong);
-            border-radius: 4px;
-        }
-
-        ::-webkit-scrollbar-thumb:hover {
-            background: var(--color-text-muted);
-        }
-
-        /* ===== Responsive ===== */
-        @media (max-width: 768px) {
-            .main .block-container {
-                padding-left: 16px;
-                padding-right: 16px;
-            }
-
-            h1 {
-                font-size: 22px !important;
-            }
-
-            .stButton > button {
-                height: 44px !important;
-            }
-
-            .stTextInput > div > div > input,
-            .stTextArea > div > div > textarea {
-                height: 48px !important;
-            }
-        }
-
-        /* ===== Focus Visible for Accessibility ===== */
-        *:focus-visible {
-            outline: none !important;
-        }
-
-        button:focus-visible,
-        input:focus-visible,
-        textarea:focus-visible,
-        select:focus-visible,
-        [role="button"]:focus-visible {
-            box-shadow: 0 0 0 3px var(--color-primary-light) !important;
-        }
-
-        /* ===== Toast Override ===== */
-        .stToast {
-            border-radius: var(--radius-md) !important;
-            font-size: 13px !important;
-        }
-        </style>
-    """, unsafe_allow_html=True)
-
-
 def main() -> None:
     st.set_page_config(
         page_title="AI Text-to-SQL Copilot",
-        page_icon="",
         layout="wide",
         initial_sidebar_state="expanded",
     )
-
-    _inject_custom_css()
-
-    # Render any pending toasts at the top of each run
-    _render_toasts()
-
     st.title("AI Text-to-SQL Copilot")
     st.caption("Schema-grounded, read-only PostgreSQL assistant with safety validation and verification.")
-
-    if not _is_authenticated():
-        _render_login()
-        st.stop()
 
     service = _get_service()
     _render_sidebar(service)

@@ -172,20 +172,6 @@ class TestLiveRemoteErrorAndStreamlitMode(unittest.TestCase):
         at = AppTest.from_file(str(app_path), default_timeout=15)
         at.run()
         self.assertFalse(at.exception)
-        # Login gate: authenticate with the demo credentials first.
-        for el in at.text_input:
-            if getattr(el, "key", None) == "login_username":
-                el.set_value("demo").run()
-                break
-        for el in at.text_input:
-            if getattr(el, "key", None) == "login_password":
-                el.set_value("demo123").run()
-                break
-        for el in at.button:
-            if getattr(el, "key", None) == "login_button":
-                el.click().run()
-                break
-        self.assertTrue(at.session_state.get("authenticated"))
         at.sidebar.radio(key="db_conn_mode").set_value("Remote Database").run()
         self.assertFalse(at.exception)
         labels = [ti.label for ti in at.sidebar.text_input]
