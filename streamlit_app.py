@@ -18,39 +18,75 @@ from app.copilot_service import CopilotResponse, CopilotSessionService
 
 load_dotenv()
 
-# Mirror Streamlit Secrets (top-level and nested sections) into os.environ for backend services.
-# Non-string scalars (e.g. unquoted port numbers in secrets.toml) are
-# stringified, otherwise they would be silently dropped on Streamlit Cloud.
-try:
+def _flatten_secrets_dict(data: Any, out: dict[str, str] | None = None) -> dict[str, str]:
+    """Recursively flatten Streamlit secrets into a {KEY: value} dict."""
     from collections.abc import Mapping as _Mapping
 
-    for _k, _v in st.secrets.items():
-        if isinstance(_v, _Mapping):
-            for _sub_k, _sub_v in _v.items():
-                if _sub_k not in os.environ and isinstance(_sub_v, (str, int, float, bool)):
-                    os.environ[_sub_k] = str(_sub_v)
-        elif _k not in os.environ and isinstance(_v, (str, int, float, bool)):
-            os.environ[_k] = str(_v)
-except Exception:
-    pass
+    if out is None:
+        out = {}
+    if not isinstance(data, _Mapping):
+        return out
+    for k, v in data.items():
+        if isinstance(v, _Mapping):
+            _flatten_secrets_dict(v, out)
+        elif isinstance(v, (str, int, float, bool)):
+            out[str(k)] = str(v)
+    return out
+
+
+def _read_all_secrets() -> dict[str, str]:
+    """Safely read all scalar secrets from st.secrets (top-level and nested)."""
+    try:
+        raw = st.secrets.to_dict() if hasattr(st.secrets, "to_dict") else dict(st.secrets)
+        return _flatten_secrets_dict(raw)
+    except Exception:
+        return {}
+
+
+# Mirror Streamlit Secrets (top-level and nested sections) into os.environ for backend services.
+for _k, _v in _read_all_secrets().items():
+    if _k not in os.environ:
+        os.environ[_k] = _v
 
 
 def _get_secret(key: str, default: str = "") -> str:
-    """Read a config value from environment variables or Streamlit secrets."""
+    """Read a config value from environment variables or Streamlit secrets (case-insensitive)."""
     val = os.getenv(key)
     if val:
         return str(val).strip()
-    try:
-        from collections.abc import Mapping as _Mapping
-
-        if key in st.secrets and isinstance(st.secrets[key], (str, int, float, bool)):
-            return str(st.secrets[key]).strip()
-        for _v in st.secrets.values():
-            if isinstance(_v, _Mapping) and key in _v and isinstance(_v[key], (str, int, float, bool)):
-                return str(_v[key]).strip()
-    except Exception:
-        pass
+    secrets_map = _read_all_secrets()
+    if key in secrets_map and secrets_map[key].strip():
+        return secrets_map[key].strip()
+    key_lower = key.lower()
+    for k, v in secrets_map.items():
+        if k.lower() == key_lower and v.strip():
+            return v.strip()
+    for k, v in os.environ.items():
+        if k.lower() == key_lower and v.strip():
+            return v.strip()
     return default
+
+
+def _find_secret_database_url() -> str:
+    """Find a PostgreSQL/Neon connection URL from env vars or Streamlit secrets."""
+    candidate_keys = (
+        "NEON_DATABASE_URL",
+        "DATABASE_URL",
+        "POSTGRES_URL",
+        "POSTGRESQL_URL",
+        "NEON_URL",
+        "DB_URL",
+        "CONNECTION_STRING",
+    )
+    for key in candidate_keys:
+        val = _get_secret(key)
+        if val:
+            return val
+    for v in _read_all_secrets().values():
+        cleaned = v.strip().strip("'\"")
+        if cleaned.lower().startswith(("postgresql://", "postgres://", "psql postgresql://", "psql 'postgresql://")):
+            return v.strip()
+    return ""
 
 REPORT_JSON_PATH = Path(__file__).resolve().parent / "reports" / "company_a_benchmark_report.json"
 
@@ -420,13 +456,7 @@ def _render_connection_form(service: CopilotSessionService) -> None:
             )
     else:
         url_params: ConnectionParams | None = None
-        database_url = (
-            _get_secret("NEON_DATABASE_URL")
-            or _get_secret("DATABASE_URL")
-            or _get_secret("POSTGRES_URL")
-            or _get_secret("POSTGRESQL_URL")
-            or _get_secret("NEON_URL")
-        )
+        database_url = _find_secret_database_url()
         if database_url:
             cleaned_url = database_url.strip()
             if cleaned_url.lower().startswith("psql "):
@@ -443,7 +473,9 @@ def _render_connection_form(service: CopilotSessionService) -> None:
                 f"Secrets detected ({url_params.host} | user: {url_params.username}). Select a seeded database below."
             )
         else:
-            st.caption("No NEON_DATABASE_URL / DATABASE_URL detected in Secrets or .env.")
+            secret_keys = sorted(_read_all_secrets().keys())
+            keys_note = f" Detected secret keys: {', '.join(secret_keys)}" if secret_keys else ""
+            st.caption(f"No NEON_DATABASE_URL / DATABASE_URL detected in Secrets or .env.{keys_note}")
         remote_default_host = (
             url_params.host
             if url_params and url_params.host
