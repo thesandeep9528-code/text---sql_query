@@ -1,7 +1,8 @@
-"""InsightDB — AI Text-to-SQL Copilot (Streamlit Frontend)."""
+"""InsightDB — AI Text-to-SQL Copilot (Professional SaaS Frontend V2)."""
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -60,13 +61,15 @@ def _get_service() -> CopilotSessionService:
 
 
 def _inject_design_system() -> None:
-    """Apply the clean light SaaS color palette and typography."""
+    """Apply the InsightDB V2 light SaaS design system."""
     st.markdown(
         """
         <style>
+            @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
             :root {
                 --bg-main: #F8FAFC;
-                --bg-sidebar: #FFFFFF;
+                --bg-surface: #FFFFFF;
                 --navy: #172554;
                 --blue: #2563EB;
                 --teal: #0F766E;
@@ -77,82 +80,243 @@ def _inject_design_system() -> None:
                 --warning: #D97706;
                 --error: #DC2626;
             }
+
+            html, body, [class*="css"], .stApp, .stMarkdown, .stMarkdown p, .stMarkdown li,
+            label, .stRadio label, .stCheckbox label, .stSelectbox label,
+            .stTextInput label, .stTextArea label, .stNumberInput label,
+            div[data-testid="stWidgetLabel"] p,
+            div[data-testid="stExpander"] summary p {
+                font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                color: #0F172A !important;
+            }
+            .stCaption, div[data-testid="stCaptionContainer"] p {
+                color: #475569 !important;
+            }
+
             .stApp {
                 background-color: #F8FAFC;
                 color: #0F172A;
             }
+
+            /* Hide default footer & reduce top toolbar clutter */
+            footer { visibility: hidden; }
+            header[data-testid="stHeader"] {
+                background-color: rgba(248, 250, 252, 0.9);
+                border-bottom: 1px solid #E2E8F0;
+            }
+
+            /* Compact, balanced main container */
+            .block-container {
+                padding-top: 3.25rem;
+                padding-bottom: 2.5rem;
+                padding-left: 2rem;
+                padding-right: 2rem;
+                max-width: 1160px;
+            }
+
+            /* Compact, clean sidebar */
             section[data-testid="stSidebar"] {
                 background-color: #FFFFFF;
                 border-right: 1px solid #E2E8F0;
+                min-width: 265px;
+                max-width: 300px;
             }
-            .block-container {
-                padding-top: 1.75rem;
-                padding-bottom: 2.5rem;
-                max-width: 1120px;
+            section[data-testid="stSidebar"] .block-container {
+                padding-top: 1.25rem;
+                padding-left: 1rem;
+                padding-right: 1rem;
             }
-            h1, h2, h3 {
-                color: #172554;
-                letter-spacing: -0.015em;
+
+            /* Refined, non-oversized headings */
+            h1 {
+                font-size: 1.45rem !important;
+                font-weight: 700 !important;
+                color: #172554 !important;
+                letter-spacing: -0.02em !important;
+                margin-bottom: 0.1rem !important;
+                padding-top: 0 !important;
             }
-            .insight-brand {
-                font-size: 1.15rem;
-                font-weight: 700;
-                color: #172554;
-                letter-spacing: -0.02em;
-                margin-bottom: 0.15rem;
+            h2, h3 {
+                font-size: 1.05rem !important;
+                font-weight: 600 !important;
+                color: #172554 !important;
+                letter-spacing: -0.01em !important;
+                margin-top: 0.25rem !important;
+                margin-bottom: 0.5rem !important;
             }
-            .insight-sub {
-                font-size: 0.82rem;
-                color: #64748B;
-                margin-bottom: 0.85rem;
+
+            /* Sidebar brand block */
+            .idb-brand-wrap {
+                display: flex;
+                align-items: center;
+                gap: 0.55rem;
+                padding-bottom: 0.75rem;
+                margin-bottom: 0.75rem;
+                border-bottom: 1px solid #E2E8F0;
             }
-            .insight-db-pill {
+            .idb-logo-mark {
+                width: 28px;
+                height: 28px;
+                border-radius: 7px;
+                background-color: #172554;
+                color: #FFFFFF;
                 display: inline-flex;
                 align-items: center;
-                gap: 0.45rem;
-                padding: 0.3rem 0.7rem;
-                border-radius: 999px;
+                justify-content: center;
                 font-size: 0.8rem;
+                font-weight: 700;
+                letter-spacing: -0.02em;
+                flex-shrink: 0;
+            }
+            .idb-brand-name {
+                font-size: 1rem;
+                font-weight: 700;
+                color: #172554;
+                line-height: 1.15;
+            }
+            .idb-brand-tag {
+                font-size: 0.72rem;
+                color: #64748B;
+                line-height: 1.2;
+            }
+
+            /* Status pills */
+            .idb-pill {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.4rem;
+                padding: 0.3rem 0.75rem;
+                border-radius: 999px;
+                font-size: 0.78rem;
                 font-weight: 500;
                 border: 1px solid #E2E8F0;
                 background-color: #FFFFFF;
                 color: #0F172A;
-                margin-bottom: 0.75rem;
+                white-space: nowrap;
             }
-            .insight-db-pill.connected {
+            .idb-pill.ok {
                 border-color: #BBF7D0;
                 background-color: #F0FDF4;
                 color: #15803D;
             }
-            .insight-db-pill.disconnected {
+            .idb-pill.off {
                 border-color: #E2E8F0;
-                background-color: #FFFFFF;
+                background-color: #F8FAFC;
                 color: #64748B;
             }
-            .insight-card {
+            .idb-dot {
+                width: 7px;
+                height: 7px;
+                border-radius: 50%;
+                display: inline-block;
+            }
+            .idb-dot.ok { background-color: #15803D; }
+            .idb-dot.off { background-color: #94A3B8; }
+
+            /* Clean white SaaS cards */
+            .idb-card {
                 background-color: #FFFFFF;
                 border: 1px solid #E2E8F0;
                 border-radius: 10px;
-                padding: 1rem 1.15rem;
-                margin-bottom: 0.85rem;
+                padding: 1rem 1.25rem;
+                margin-bottom: 0.9rem;
             }
-            .insight-meta-row {
-                font-size: 0.82rem;
+            .idb-user-msg {
+                background-color: #EFF6FF;
+                border: 1px solid #BFDBFE;
+                border-radius: 10px;
+                padding: 0.75rem 1rem;
+                margin-bottom: 0.65rem;
+                color: #0F172A;
+            }
+            .idb-msg-label {
+                font-size: 0.7rem;
+                font-weight: 600;
+                text-transform: uppercase;
+                letter-spacing: 0.04em;
                 color: #64748B;
-                margin-bottom: 0.5rem;
+                margin-bottom: 0.2rem;
+            }
+            .idb-msg-label.user { color: #2563EB; }
+            .idb-msg-label.assistant { color: #0F766E; }
+
+            /* Buttons */
+            .stButton > button,
+            div[data-testid="stFormSubmitButton"] > button {
+                border-radius: 7px !important;
+                font-size: 0.85rem !important;
+                font-weight: 500 !important;
+                min-height: 2.35rem !important;
+                border: 1px solid #E2E8F0;
             }
             .stButton > button[kind="primary"],
             div[data-testid="stFormSubmitButton"] > button[kind="primary"] {
-                background-color: #2563EB;
-                border-color: #2563EB;
-                color: #FFFFFF;
-                font-weight: 500;
+                background-color: #2563EB !important;
+                border-color: #2563EB !important;
+                color: #FFFFFF !important;
             }
+            .stButton > button[kind="primary"]:hover,
+            div[data-testid="stFormSubmitButton"] > button[kind="primary"]:hover {
+                background-color: #1D4ED8 !important;
+                border-color: #1D4ED8 !important;
+            }
+            .stButton > button[kind="secondary"] {
+                background-color: #FFFFFF !important;
+                color: #0F172A !important;
+            }
+            .stButton > button[kind="secondary"]:hover {
+                border-color: #2563EB !important;
+                color: #2563EB !important;
+            }
+
+            /* Inputs & textareas */
+            .stTextInput input, .stTextArea textarea, .stNumberInput input {
+                background-color: #FFFFFF !important;
+                border: 1px solid #E2E8F0 !important;
+                border-radius: 7px !important;
+                color: #0F172A !important;
+                font-size: 0.9rem !important;
+            }
+            .stTextInput input:focus, .stTextArea textarea:focus {
+                border-color: #2563EB !important;
+                box-shadow: 0 0 0 1px #2563EB !important;
+            }
+
+            /* Metrics */
             div[data-testid="stMetric"] {
                 background-color: #FFFFFF;
                 border: 1px solid #E2E8F0;
                 border-radius: 8px;
-                padding: 0.6rem 0.85rem;
+                padding: 0.65rem 0.9rem;
+            }
+            div[data-testid="stMetricLabel"] {
+                font-size: 0.75rem !important;
+                color: #64748B !important;
+            }
+            div[data-testid="stMetricValue"] {
+                font-size: 1.2rem !important;
+                color: #172554 !important;
+                font-weight: 600 !important;
+            }
+
+            /* Expanders & Code blocks */
+            div[data-testid="stExpander"] {
+                background-color: #FFFFFF;
+                border: 1px solid #E2E8F0 !important;
+                border-radius: 8px !important;
+                margin-bottom: 0.6rem;
+            }
+            code, pre {
+                font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace !important;
+                font-size: 0.83rem !important;
+            }
+
+            /* Responsive adjustments for smaller screens */
+            @media (max-width: 768px) {
+                .block-container {
+                    padding-left: 1rem;
+                    padding-right: 1rem;
+                }
             }
         </style>
         """,
@@ -378,9 +542,11 @@ def _render_connection_form(service: CopilotSessionService) -> None:
                 with st.spinner("Connecting and inspecting schema..."):
                     res = service.connect_database(params)
                 if res.success:
-                    action_label = "Switched to" if was_connected else "Connected to"
+                    action_label = "Switched to" if was_connected else "Database connected successfully:"
                     st.session_state["_pending_toast"] = (
-                        f"{action_label} database '{params.database}' successfully."
+                        f"{action_label} '{params.database}'."
+                        if was_connected
+                        else "Database connected successfully."
                     )
                     st.session_state["_conn_expander_open"] = False
                     st.rerun()
@@ -390,9 +556,13 @@ def _render_connection_form(service: CopilotSessionService) -> None:
 
 def _render_sidebar(service: CopilotSessionService) -> str:
     with st.sidebar:
-        st.markdown('<div class="insight-brand">InsightDB</div>', unsafe_allow_html=True)
         st.markdown(
-            '<div class="insight-sub">Text-to-SQL Copilot</div>',
+            '<div class="idb-brand-wrap">'
+            '<div class="idb-logo-mark">ID</div>'
+            '<div>'
+            '<div class="idb-brand-name">InsightDB</div>'
+            '<div class="idb-brand-tag">Text-to-SQL Copilot</div>'
+            "</div></div>",
             unsafe_allow_html=True,
         )
 
@@ -402,18 +572,29 @@ def _render_sidebar(service: CopilotSessionService) -> str:
             st.rerun()
 
         nav = st.radio(
-            "Navigation",
+            "Workspace",
             options=["Copilot", "Chat History", "Evaluation"],
             key="active_nav",
-            label_visibility="collapsed",
         )
 
         st.divider()
 
         if service.is_connected:
-            st.caption(f"Active DB: {service.current_database}")
+            st.markdown(
+                f'<div class="idb-pill ok" style="width:100%;justify-content:flex-start;margin-bottom:0.6rem;">'
+                f'<span class="idb-dot ok"></span>'
+                f"<span>{service.current_database}</span>"
+                f"</div>",
+                unsafe_allow_html=True,
+            )
         else:
-            st.caption("Active DB: Not connected")
+            st.markdown(
+                '<div class="idb-pill off" style="width:100%;justify-content:flex-start;margin-bottom:0.6rem;">'
+                '<span class="idb-dot off"></span>'
+                "<span>Not connected</span>"
+                "</div>",
+                unsafe_allow_html=True,
+            )
 
         if "_conn_expander_open" not in st.session_state:
             st.session_state["_conn_expander_open"] = not service.is_connected
@@ -497,6 +678,8 @@ def _render_response_card(
     is_latest: bool = False,
     turn_idx: int = 0,
 ) -> None:
+    st.markdown('<div class="idb-msg-label assistant">InsightDB</div>', unsafe_allow_html=True)
+
     if resp.resolved_question and resp.resolved_question != resp.user_question:
         st.caption(f"Resolved intent ({resp.intent_type}): {resp.resolved_question}")
 
@@ -541,7 +724,7 @@ def _render_response_card(
         m1, m2, m3 = st.columns(3)
         m1.metric("Rows Returned", exec_res.total_rows)
         m2.metric("Execution Time", f"{exec_res.execution_time_ms:.1f} ms")
-        m3.metric("Corrections", report.corrections_attempted if report else 0)
+        m3.metric("Verification", report.overall_status if report else "checked")
 
         if exec_res.rows:
             df = pd.DataFrame(exec_res.rows, columns=exec_res.columns)
@@ -556,7 +739,7 @@ def _render_response_card(
             st.code(resp.generated_sql, language="sql")
 
     if resp.explanation or resp.tables_used or resp.columns_used or resp.assumptions:
-        with st.expander("Explanation & Metadata", expanded=False):
+        with st.expander("Explanation", expanded=False):
             if resp.explanation:
                 st.markdown(resp.explanation)
             if resp.tables_used or resp.columns_used:
@@ -585,32 +768,48 @@ def _render_copilot_tab(service: CopilotSessionService) -> None:
     st.subheader("Ask your database")
 
     if not service.is_connected:
-        st.info("Open Connect Database in the sidebar to connect to PostgreSQL and start querying.")
+        st.markdown(
+            '<div class="idb-card">'
+            "<strong>Connect a PostgreSQL database to begin</strong><br/>"
+            '<span style="color:#64748B;font-size:0.88rem;">'
+            "Use Connect Database in the sidebar to connect to a local database or remote Neon PostgreSQL instance."
+            "</span></div>",
+            unsafe_allow_html=True,
+        )
 
     with st.form("query_form", clear_on_submit=True):
-        q_col, btn_col = st.columns([5, 1])
-        question = q_col.text_input(
+        question = st.text_area(
             "Natural-language question",
-            placeholder="Ask a question or follow up on the previous query...",
+            placeholder="Ask a business question in plain English, or follow up on the previous query...",
+            height=84,
             disabled=not service.is_connected,
             label_visibility="collapsed",
         )
-        submitted = btn_col.form_submit_button(
-            "Run Query",
-            type="primary",
-            disabled=not service.is_connected,
-            use_container_width=True,
-        )
+        btn_left, btn_right = st.columns([4, 1])
+        with btn_left:
+            if service.is_connected:
+                st.caption(
+                    f"Connected to {service.current_database}. Read-only SQL validation active."
+                )
+        with btn_right:
+            submitted = st.form_submit_button(
+                "Run Query",
+                type="primary",
+                disabled=not service.is_connected,
+                use_container_width=True,
+            )
 
     if submitted and question.strip():
         with st.spinner("Analyzing question, validating SQL, and executing safely..."):
-            service.ask(question.strip())
+            resp = service.ask(question.strip())
+        if resp.toast_message:
+            st.session_state["_pending_toast"] = resp.toast_message
         st.rerun()
 
     if service.is_connected and not service.chat_log:
         samples = SAMPLE_QUESTIONS.get(service.current_database or "", [])
         if samples:
-            st.caption("Sample questions for this database:")
+            st.caption("Sample questions")
             s_cols = st.columns(len(samples))
             for idx, sample_q in enumerate(samples):
                 if s_cols[idx].button(sample_q, key=f"sample_q_{idx}", use_container_width=True):
@@ -618,13 +817,11 @@ def _render_copilot_tab(service: CopilotSessionService) -> None:
                         service.ask(sample_q)
                     st.rerun()
 
-    if not service.chat_log and service.is_connected:
         st.markdown(
-            '<div class="insight-card">'
-            "<strong>Ready to query</strong><br/>"
+            '<div class="idb-card" style="margin-top:0.75rem;">'
+            "<strong>Workspace ready</strong><br/>"
             '<span style="color:#64748B;font-size:0.88rem;">'
-            "Type a business question above or select a sample question. "
-            "Follow-up questions preserve context within the active database."
+            "Enter a question above or select a sample query. Follow-up questions preserve context within the active database."
             "</span></div>",
             unsafe_allow_html=True,
         )
@@ -632,9 +829,14 @@ def _render_copilot_tab(service: CopilotSessionService) -> None:
 
     total_turns = len(service.chat_log)
     for idx, entry in enumerate(service.chat_log):
-        with st.chat_message("user"):
-            st.write(entry["question"])
-        with st.chat_message("assistant"):
+        st.markdown(
+            '<div class="idb-user-msg">'
+            '<div class="idb-msg-label user">You</div>'
+            f"<div>{html.escape(str(entry['question']))}</div>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+        with st.container(border=True):
             _render_response_card(
                 entry["response"],
                 service=service,
@@ -766,17 +968,19 @@ def main() -> None:
         if service.is_connected:
             tbl_count = len(service.current_schema.tables) if service.current_schema else 0
             st.markdown(
-                f'<div style="text-align:right;padding-top:0.8rem;">'
-                f'<span class="insight-db-pill connected">'
-                f"Connected: {service.current_database} ({tbl_count} tables)"
-                f"</span></div>",
+                '<div style="text-align:right;padding-top:0.45rem;">'
+                '<span class="idb-pill ok">'
+                '<span class="idb-dot ok"></span>'
+                f"<span>{service.current_database} ({tbl_count} tables)</span>"
+                "</span></div>",
                 unsafe_allow_html=True,
             )
         else:
             st.markdown(
-                '<div style="text-align:right;padding-top:0.8rem;">'
-                '<span class="insight-db-pill disconnected">'
-                "No database connected"
+                '<div style="text-align:right;padding-top:0.45rem;">'
+                '<span class="idb-pill off">'
+                '<span class="idb-dot off"></span>'
+                "<span>Disconnected</span>"
                 "</span></div>",
                 unsafe_allow_html=True,
             )
