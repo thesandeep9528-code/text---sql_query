@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 
 import sqlglot
 from sqlglot import exp
@@ -176,9 +177,10 @@ class SQLValidator:
         try:
             parsed = sqlglot.parse(cleaned, read="postgres")
         except ParseError as exc:
+            clean_err = re.sub(r"\x1b\[[0-9;]*m", "", str(exc))
             return SQLValidationResult(
                 is_valid=False,
-                error_message=f"Invalid PostgreSQL SQL syntax: {exc}",
+                error_message=f"Invalid PostgreSQL SQL syntax: {clean_err}",
                 error_category="syntax_error",
             )
 

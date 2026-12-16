@@ -61,9 +61,18 @@ KNOWN_DISTINCTIVE_TABLES: frozenset[str] = frozenset(
 )
 
 
+DATABASE_DISPLAY_NAMES: dict[str, str] = {
+    "company_a_db": "Company A",
+    "shopsphere_db": "ShopSphere",
+    "food_delivery_db": "Food Delivery",
+    "saas_business_db": "SaaS Business",
+}
+
+
 @dataclass(frozen=True)
 class _ConceptGroup:
     label: str
+    target_database: str
     patterns: tuple[str, ...]
     required_tables: frozenset[str]
     required_description: str
@@ -72,6 +81,7 @@ class _ConceptGroup:
 CONCEPT_GROUPS: tuple[_ConceptGroup, ...] = (
     _ConceptGroup(
         label="employees/departments (company_a_db)",
+        target_database="company_a_db",
         patterns=(
             r"\bemployees?\b",
             r"\bdepartments?\b",
@@ -84,6 +94,7 @@ CONCEPT_GROUPS: tuple[_ConceptGroup, ...] = (
     ),
     _ConceptGroup(
         label="food delivery (food_delivery_db)",
+        target_database="food_delivery_db",
         patterns=(
             r"\bdelivery\s+partners?\b",
             r"\bdelivery\s+assignments?\b",
@@ -114,6 +125,7 @@ CONCEPT_GROUPS: tuple[_ConceptGroup, ...] = (
     ),
     _ConceptGroup(
         label="SaaS subscriptions/billing (saas_business_db)",
+        target_database="saas_business_db",
         patterns=(
             r"\bsubscriptions?\b",
             r"\bsubscription\s+plans?\b",
@@ -144,6 +156,7 @@ CONCEPT_GROUPS: tuple[_ConceptGroup, ...] = (
     ),
     _ConceptGroup(
         label="shipments/inventory (shopsphere_db)",
+        target_database="shopsphere_db",
         patterns=(
             r"\bshipments?\b",
             r"\btracking\s+numbers?\b",
@@ -167,6 +180,8 @@ class SchemaGuardResult:
     is_mismatch: bool
     message: str | None = None
     concept: str | None = None
+    target_database: str | None = None
+    toast_message: str | None = None
 
 
 def _canonical_database(name: str | None) -> str | None:
@@ -181,6 +196,17 @@ def _canonical_database(name: str | None) -> str | None:
         if alias_key and alias_key in (lowered, spaced):
             return canonical
     return None
+
+
+def _build_toast_message(selected_database: str, target_database: str | None) -> str | None:
+    if not target_database:
+        return None
+    target_label = DATABASE_DISPLAY_NAMES.get(target_database, target_database)
+    selected_label = DATABASE_DISPLAY_NAMES.get(selected_database, selected_database)
+    return (
+        f"This question appears to be related to the {target_label} database, "
+        f"but {selected_label} is currently selected. Please switch databases."
+    )
 
 
 def mismatch_message(selected_database: str, requirement: str, detail: str | None = None) -> str:
@@ -233,6 +259,8 @@ def check_database_mismatch(question: str, schema: DatabaseSchema) -> SchemaGuar
         return SchemaGuardResult(
             is_mismatch=True,
             concept=f"database '{canonical}'",
+            target_database=canonical,
+            toast_message=_build_toast_message(selected, canonical),
             message=mismatch_message(
                 selected,
                 f"data from database '{canonical}'",
@@ -259,6 +287,8 @@ def check_database_mismatch(question: str, schema: DatabaseSchema) -> SchemaGuar
             return SchemaGuardResult(
                 is_mismatch=True,
                 concept=group.label,
+                target_database=group.target_database,
+                toast_message=_build_toast_message(selected, group.target_database),
                 message=mismatch_message(selected, group.required_description),
             )
 

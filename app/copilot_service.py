@@ -63,6 +63,7 @@ class CopilotResponse:
     ambiguity_reason: str | None = None
     verification_report: VerificationReport | None = None
     error_message: str | None = None
+    toast_message: str | None = None
 
 
 class CopilotSessionService:
@@ -178,6 +179,10 @@ class CopilotSessionService:
             resp = CopilotResponse(
                 status="cannot_determine",
                 user_question=cleaned,
+                toast_message=(
+                    f"Selected database '{self.db_manager.current_database}' has no tables. "
+                    "Please switch to a seeded database."
+                ),
                 error_message=(
                     f"Selected database '{self.db_manager.current_database}' has no tables, "
                     "so no question can be answered from it. On Neon, 'neondb' is the default "
@@ -196,6 +201,7 @@ class CopilotSessionService:
             resp = CopilotResponse(
                 status="cannot_determine",
                 user_question=cleaned,
+                toast_message=guard.toast_message,
                 error_message=(
                     guard.message
                     or "This question does not belong to the selected database."

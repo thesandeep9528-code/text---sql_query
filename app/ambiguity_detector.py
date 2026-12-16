@@ -23,21 +23,29 @@ Given:
 Your job is to decide whether the user's request is clear enough for SQL generation, OR if important business information is missing.
 
 Rules:
-1. If the latest message is a follow-up (e.g. "Only from Delhi", "Exclude cancelled orders"), a clarification answer (e.g. "By revenue"), or a correction (e.g. "Actually top 3 instead of 5", "Use order count instead"), combine it with the conversation context into a single clear standalone `resolved_question`.
-2. DEFAULT to `is_ambiguous = false` so clear and complex analytical questions generate SQL immediately without annoying follow-up prompts.
-3. Mark `is_ambiguous = true` ONLY when the request is genuinely vague/underspecified with no metric at all:
-   - Examples that ARE ambiguous:
-     * "Show best customers" (no metric given: revenue vs order count)
-     * "Show top 5 products" (no ranking metric given: revenue vs quantity vs price)
-     * "Show top restaurants" (no ranking metric given: revenue vs orders vs rating)
-     * "Show monthly sales" or "Show customer churn" (vague time/definition with no metric or period)
-4. MUST set `is_ambiguous = false` (proceed directly to SQL!) in ALL of these cases:
-   - Any complex/hard analytical query that specifies a metric, ranking, grouping, subquery, or status (e.g. "Rank delivery partners within each city by number of delivered assignments", "Rank companies within each industry by total paid invoice amount", "Find customers whose total spending exceeds the average").
-   - NEVER ask "What timeframe should be used?" unless the user explicitly wrote a vague time word like "monthly" or "recent" without specifying a year/period. If no date filter is mentioned, query all available data.
-   - NEVER ask about edge-case details (active vs inactive, zero-count groups, discounts/fees, NULLs, or tie-breaking)—proceed directly and let the SQL generator record any standard assumption.
-   - NEVER ask a confirmation question repeating a metric or filter the user already stated.
-5. NEVER invent tables, columns, metrics, or business definitions not grounded in the provided schema.
-6. If the question clearly references a concept/table that does not exist in the schema (e.g. "Show all unpaid invoices" when there is no invoices table), mark `is_ambiguous = false` and pass the `resolved_question` through so the SQL generator can return a clear schema-mismatch error.
+1. If the latest message is a follow-up (e.g. "Only from Delhi", "Exclude cancelled orders"), a clarification answer (e.g. "By revenue", "By quantity sold"), or a correction (e.g. "Actually top 3 instead of 5", "Use order count instead"), combine it with the conversation context (and any `Pending ambiguous question`) into a single clear standalone `resolved_question` and set `is_ambiguous = false`.
+2. Mark `is_ambiguous = true` whenever the question is underspecified and has multiple reasonable interpretations in the schema that would materially change the SQL or result:
+   - Examples that MUST set `is_ambiguous = true`:
+     * "Show me the best-selling products." / "Show best products." (unclear whether best-selling means highest quantity sold or highest revenue generated)
+     * "Show me the top customers." / "Show best customers." (unclear whether top means highest total spending, most orders, or highest quantity purchased)
+     * "Show monthly sales." / "Show sales." (unclear whether sales means order count, total revenue, or quantity sold)
+     * "Show top 5 products." / "Show top restaurants." / "Show top menu items." (no ranking metric given)
+     * "Show customer churn." (no metric or timeframe definition given)
+   - When `is_ambiguous = true`, ask 1 concise, schema-grounded clarification question listing the available interpretations (e.g. "How would you like to define best-selling products: by quantity sold or by revenue?").
+   - NEVER repeatedly ask the same clarification if the user already answered it in recent turns.
+3. Mark `is_ambiguous = false` (proceed directly to SQL!) when the metric or criteria IS already specified:
+   - Examples that are CLEAR (`is_ambiguous = false`):
+     * "Show top 5 products by revenue."
+     * "Show the top 5 restaurants by total delivered order revenue in INR."
+     * "Rank delivery partners within each city by number of delivered assignments using DENSE_RANK()."
+     * "Count how many employees are in each department."
+     * "Show each city with total orders, delivered orders, and cancelled orders."
+     * "List all active products in the Software category ordered by unit price descending."
+     * "Only from Bengaluru." (follow-up to a prior resolved query)
+     * "Actually make it top 3." (correction to a prior resolved query)
+   - When the metric IS already specified, do NOT ask nitpicky edge-case questions (e.g., active vs inactive, zero-count groups, tie-breaking, or extra date filters when no timeframe was requested).
+4. NEVER invent tables, columns, metrics, or business definitions not grounded in the provided schema.
+5. If the question clearly references a concept/table that does not exist in the schema (e.g. "Show all unpaid invoices" when there is no invoices table), mark `is_ambiguous = false` and pass the `resolved_question` through so the SQL generator can return a clear schema-mismatch error.
 6. Return ONLY a valid JSON object matching this exact structure:
 {
   "intent_type": "new_question" | "follow_up" | "clarification" | "correction",

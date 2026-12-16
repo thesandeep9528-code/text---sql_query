@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,7 +29,7 @@ Rules:
 3. If the question references tables, columns, or concepts that cannot be answered from the provided schema, set "can_answer": false, "sql": null, and explain clearly what is missing in "error".
 4. Generate read-only PostgreSQL SQL supporting SELECT, WITH (CTEs), WHERE, JOIN, GROUP BY, HAVING, ORDER BY, LIMIT, aggregate functions, window functions (`RANK`, `DENSE_RANK`, `ROW_NUMBER`), and subqueries. For "top N per group/city" queries, use a CTE (`WITH ranked AS (...) SELECT ... WHERE rnk <= N`).
 5. ONLY set `"can_answer": false` when the core tables or columns required by the question genuinely do NOT exist anywhere in the provided schema. If matching tables and columns exist (such as `delivery_partners` and `delivery_assignments`), ALWAYS set `"can_answer": true` and generate the SQL.
-5. Qualify columns with table names or aliases whenever more than one table is involved.
+5. Qualify columns with table names or aliases whenever more than one table is involved. NEVER use SQL reserved keywords as table or CTE aliases (for example NEVER use `or`, `as`, `in`, `is`, `on`, `by`, `to`, `and`, `not`, `order`, `group`, `user`, `table`); always use safe aliases like `ord_rev`, `o`, `r`, `c`, `rb`.
 7. CROSS-DATABASE RULE: If the question belongs to a different database/domain than the provided schema -- for example it asks about delivery partners, restaurants or menu items, SaaS subscriptions/plans/invoices, shipments/inventory, or employees/departments, and the provided schema contains no tables for that concept -- you MUST set "can_answer": false, "sql": null, and explain in "error" that the selected database does not contain the required tables/concepts. NEVER answer such a question by remapping it onto similarly named tables (such as orders, customers, products, or payments) that happen to exist in the provided schema.
 6. Return ONLY a valid JSON object matching this exact structure:
 {
@@ -139,6 +140,19 @@ def _to_str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item).strip() for item in value if str(item).strip()]
+
+
+def _sanitize_reserved_aliases(sql: str) -> str:
+    """Fix accidental SQL reserved-keyword aliases (e.g. `FROM order_revenue or`) emitted by LLMs."""
+    if re.search(r"\b(?:FROM|JOIN)\s+[a-zA-Z_][a-zA-Z0-9_]*\s+(?:AS\s+)?or\b", sql, flags=re.IGNORECASE):
+        sql = re.sub(
+            r"(\b(?:FROM|JOIN)\s+[a-zA-Z_][a-zA-Z0-9_]*\s+(?:AS\s+)?)or\b",
+            r"\1ord_ref",
+            sql,
+            flags=re.IGNORECASE,
+        )
+        sql = re.sub(r"\bor\.", "ord_ref.", sql, flags=re.IGNORECASE)
+    return sql
 
 
 def _classify_openai_error(exc: Exception, api_key: str | None) -> SQLGenerationResult:
@@ -289,7 +303,7 @@ class SQLGenerator:
                 error_category="schema_mismatch",
             )
 
-        sql = str(payload.get("sql") or "").strip()
+        sql = _sanitize_reserved_aliases(str(payload.get("sql") or "").strip())
         if not sql:
             return SQLGenerationResult(
                 success=False,
