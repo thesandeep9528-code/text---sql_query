@@ -117,8 +117,12 @@ SAMPLE_QUESTIONS: dict[str, list[str]] = {
 def _sync_runtime_secrets() -> None:
     """Ensure Streamlit secrets are mirrored into os.environ."""
     for k, v in _read_all_secrets().items():
-        if k not in os.environ and v:
+        if not os.environ.get(k) and v:
             os.environ[k] = v
+    if not os.environ.get("OPENAI_API_KEY"):
+        resolved_openai = _get_secret("OPENAI_API_KEY") or _get_secret("OPENAI_KEY")
+        if resolved_openai:
+            os.environ["OPENAI_API_KEY"] = resolved_openai
 
 
 def _get_service() -> CopilotSessionService:
@@ -809,7 +813,12 @@ def _render_response_card(
         return
 
     if resp.status in ("cannot_determine", "failed"):
-        st.error(resp.error_message or "Query could not be executed on the selected database.")
+        err_msg = resp.error_message or "Query could not be executed on the selected database."
+        st.error(err_msg)
+        if "OPENAI_API_KEY" in err_msg:
+            secret_keys = sorted(_read_all_secrets().keys())
+            keys_note = f" Detected secret keys: {', '.join(secret_keys)}" if secret_keys else " No Streamlit secrets detected."
+            st.caption(f'On Streamlit Cloud, add `OPENAI_API_KEY = "sk-..."` in Settings → Secrets and reboot.{keys_note}')
         return
 
     report = resp.verification_report
