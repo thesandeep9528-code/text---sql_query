@@ -1148,11 +1148,13 @@ def _render_login_page() -> None:
             with st.form("login_form"):
                 username = st.text_input(
                     "Username",
+                    value=expected_user if is_demo_default else "",
                     placeholder="Enter username",
                     key="login_username",
                 )
                 password = st.text_input(
                     "Password",
+                    value=expected_pw if is_demo_default else "",
                     type="password",
                     placeholder="Enter password",
                     key="login_password",
