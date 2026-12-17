@@ -165,12 +165,42 @@ class TestLiveRemoteErrorAndStreamlitMode(unittest.TestCase):
         self.assertIn(res.error_category, ("server_unavailable", "timeout", "connection_error"))
         self.assertNotIn(secret, res.message)
 
+    def test_streamlit_login_gate_and_sign_out(self) -> None:
+        from streamlit.testing.v1 import AppTest
+
+        app_path = Path(__file__).resolve().parent.parent / "streamlit_app.py"
+        at = AppTest.from_file(str(app_path), default_timeout=15)
+        at.run()
+        self.assertFalse(at.exception)
+        # Unauthenticated: sidebar DB controls are gated
+        self.assertEqual(len(at.sidebar.radio), 0)
+
+        # Invalid login attempt
+        at.text_input(key="login_username").set_value("wrong_user")
+        at.text_input(key="login_password").set_value("wrong_pw")
+        at.button[0].click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any("Invalid username or password" in e.value for e in at.error))
+        self.assertEqual(len(at.sidebar.radio), 0)
+
+        # 1-click Demo login
+        at.button(key="demo_login_btn").click().run()
+        self.assertFalse(at.exception)
+        self.assertTrue(any(r.key == "db_conn_mode" for r in at.sidebar.radio))
+
+        # Sign Out returns to login gate
+        at.sidebar.button(key="logout_btn").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.sidebar.radio), 0)
+
     def test_streamlit_remote_database_mode_renders(self) -> None:
         from streamlit.testing.v1 import AppTest
 
         app_path = Path(__file__).resolve().parent.parent / "streamlit_app.py"
         at = AppTest.from_file(str(app_path), default_timeout=15)
         at.run()
+        self.assertFalse(at.exception)
+        at.button(key="demo_login_btn").click().run()
         self.assertFalse(at.exception)
         at.sidebar.radio(key="db_conn_mode").set_value("Remote Database").run()
         self.assertFalse(at.exception)

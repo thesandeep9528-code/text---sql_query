@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import html
 import json
 import os
@@ -722,6 +723,17 @@ def _render_sidebar(service: CopilotSessionService) -> str:
                         )
                     _render_schema_sidebar(service.current_schema)
 
+        st.divider()
+        auth_user = html.escape(str(st.session_state.get("auth_user") or "demo"))
+        st.caption(f"Signed in as **{auth_user}**")
+        if st.button("Sign Out", key="logout_btn", use_container_width=True):
+            service.disconnect_database()
+            st.session_state["authenticated"] = False
+            st.session_state.pop("auth_user", None)
+            st.session_state["_conn_expander_open"] = True
+            st.session_state["_pending_toast"] = "Signed out."
+            st.rerun()
+
     return nav
 
 
@@ -1096,6 +1108,85 @@ def _render_evaluation_tab() -> None:
                         st.code(f["expected_sql"], language="sql")
 
 
+def _get_auth_credentials() -> tuple[str, str, bool]:
+    """Return (expected_username, expected_password, is_demo_default)."""
+    expected_user = _get_secret("APP_LOGIN_USERNAME", "demo") or "demo"
+    configured_pw = _get_secret("APP_LOGIN_PASSWORD", "")
+    if not configured_pw:
+        return expected_user, "demo123", True
+    return expected_user, configured_pw, configured_pw == "demo123"
+
+
+def _verify_login(username: str, password: str) -> bool:
+    """Verify login credentials using constant-time comparison."""
+    expected_user, expected_pw, _ = _get_auth_credentials()
+    user_ok = hmac.compare_digest((username or "").strip(), expected_user)
+    pw_ok = hmac.compare_digest(password or "", expected_pw)
+    return user_ok and pw_ok
+
+
+def _render_login_page() -> None:
+    """Render the InsightDB V2 SaaS login screen with demo credentials."""
+    expected_user, expected_pw, is_demo_default = _get_auth_credentials()
+
+    _, center_col, _ = st.columns([1, 1.35, 1])
+    with center_col:
+        st.markdown(
+            '<div class="idb-brand-wrap" style="border-bottom:none;margin-bottom:0.25rem;">'
+            '<div class="idb-logo-mark">ID</div>'
+            '<div>'
+            '<div class="idb-brand-name">InsightDB</div>'
+            '<div class="idb-brand-tag">Text-to-SQL Copilot</div>'
+            "</div></div>",
+            unsafe_allow_html=True,
+        )
+        st.title("InsightDB — AI Text-to-SQL Copilot")
+        st.caption("Ask questions. Explore your data.")
+
+        with st.container(border=True):
+            st.subheader("Sign in")
+            with st.form("login_form"):
+                username = st.text_input(
+                    "Username",
+                    placeholder="Enter username",
+                    key="login_username",
+                )
+                password = st.text_input(
+                    "Password",
+                    type="password",
+                    placeholder="Enter password",
+                    key="login_password",
+                )
+                sign_in_clicked = st.form_submit_button(
+                    "Sign In", type="primary", use_container_width=True
+                )
+
+            if sign_in_clicked:
+                if _verify_login(username, password):
+                    st.session_state["authenticated"] = True
+                    st.session_state["auth_user"] = username.strip()
+                    st.session_state["_pending_toast"] = f"Signed in as {username.strip()}."
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password.")
+
+            if is_demo_default:
+                st.markdown(
+                    '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;'
+                    'padding:0.65rem 0.85rem;margin-top:0.5rem;font-size:0.84rem;color:#0F172A;">'
+                    "<strong>Demo Credentials</strong><br/>"
+                    f"Username: <code>{html.escape(expected_user)}</code> &nbsp;|&nbsp; "
+                    f"Password: <code>{html.escape(expected_pw)}</code>"
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
+                if st.button("Sign In with Demo Account", key="demo_login_btn", use_container_width=True):
+                    st.session_state["authenticated"] = True
+                    st.session_state["auth_user"] = expected_user
+                    st.session_state["_pending_toast"] = f"Signed in as {expected_user}."
+                    st.rerun()
+
+
 def main() -> None:
     st.set_page_config(
         page_title="InsightDB — AI Text-to-SQL Copilot",
@@ -1103,10 +1194,15 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     _inject_design_system()
+    _sync_runtime_secrets()
 
     pending_toast = st.session_state.pop("_pending_toast", None)
     if pending_toast:
         st.toast(pending_toast)
+
+    if not st.session_state.get("authenticated", False):
+        _render_login_page()
+        return
 
     service = _get_service()
     active_nav = _render_sidebar(service)
