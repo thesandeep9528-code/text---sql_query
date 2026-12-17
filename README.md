@@ -80,6 +80,29 @@ Tracks measured `company_a_db` benchmark accuracy (`90.62%`, `29/32` passed), ex
 
 ---
 
+## 💡 Try These Example Questions
+
+Explore **InsightDB** using these sample business questions across three different databases:
+
+### 1. ShopSphere – E-commerce (`shopsphere_db`)
+- Which are the top 5 best-selling products based on total revenue generated?
+- Show the monthly revenue trend for the last 6 months.
+- Find the top 10 customers based on their total spending and number of orders.
+
+### 2. Food Delivery (`food_delivery_db`)
+- Which are the top 5 restaurants based on average customer ratings and total orders?
+- Calculate the average delivery time for each city and identify the city with the fastest deliveries.
+- Find the top 10 customers based on their total order value.
+
+### 3. SaaS Business (`saas_business_db`)
+- Calculate the Monthly Recurring Revenue (MRR) for each subscription plan.
+- Identify customers whose subscriptions have expired or are about to expire.
+- Find the monthly customer growth and churn trends.
+
+> **Tip:** Select the corresponding database before asking a question. Results depend on the available database schema and records.
+
+---
+
 ## 3. 🏗️ Interactive Architecture Diagram
 
 > **Interactive Viewer:** Open [docs/architecture.html](docs/architecture.html) locally in any browser for **Zoom In/Out**, **Rotate Left/Right**, **Drag/Pan**, **Fit to Screen**, and **Reset View** controls. *(GitHub's native Mermaid renderer displays the diagram statically and does not support rotation controls.)*
