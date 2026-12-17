@@ -6,8 +6,11 @@
 ![OpenAI](https://img.shields.io/badge/OpenAI-Official%20SDK-412991?logo=openai&logoColor=white)
 ![SQLGlot](https://img.shields.io/badge/SQLGlot-AST%20Validator-0F766E)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.40%2B-FF4B4B?logo=streamlit&logoColor=white)
+[![Live App](https://img.shields.io/badge/Live%20Demo-Streamlit%20Cloud-2563EB?logo=streamlit&logoColor=white)](https://text---sqlquery-bkbhr8zxp35akkrhja4mgq.streamlit.app/)
 
 A modular, security-first **AI Text-to-SQL Copilot** for PostgreSQL. Ask business questions in plain English, automatically discover schemas, guard against cross-database mismatches, detect ambiguity with interactive tick-mark clarifications, validate SQL via AST parsing, execute safely in read-only transactions, verify answers with bounded self-correction, and benchmark end-to-end accuracy.
+
+> 🚀 **Live Application:** [Open InsightDB on Streamlit Community Cloud](https://text---sqlquery-bkbhr8zxp35akkrhja4mgq.streamlit.app/)
 
 ---
 
