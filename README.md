@@ -1,4 +1,4 @@
-# 🤖 AI Text-to-SQL Copilot
+# 🤖 InsightDB — AI Text-to-SQL Copilot
 
 ![Python](https://img.shields.io/badge/Python-3.11%2B%20(verified%203.14.5)-3776AB?logo=python&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14%2B%20(verified%2018.3)-336791?logo=postgresql&logoColor=white)
@@ -7,17 +7,18 @@
 ![SQLGlot](https://img.shields.io/badge/SQLGlot-AST%20Validator-0F766E)
 ![Streamlit](https://img.shields.io/badge/Streamlit-1.40%2B-FF4B4B?logo=streamlit&logoColor=white)
 
-A modular, security-first **AI Text-to-SQL Copilot** for PostgreSQL. Ask business questions in plain English, automatically discover schemas, detect ambiguity, validate SQL via AST parsing, execute safely in read-only transactions, verify answers with bounded self-correction, and benchmark end-to-end accuracy.
+A modular, security-first **AI Text-to-SQL Copilot** for PostgreSQL. Ask business questions in plain English, automatically discover schemas, guard against cross-database mismatches, detect ambiguity with interactive tick-mark clarifications, validate SQL via AST parsing, execute safely in read-only transactions, verify answers with bounded self-correction, and benchmark end-to-end accuracy.
 
 ---
 
 ## 1. 🎯 Project Overview
 
-- **Business Problem:** Non-technical teams depend on engineers for ad-hoc SQL, while naive LLM-to-SQL tools risk hallucinated schemas, silent wrong metrics, SQL injection, and destructive queries (`DROP`/`DELETE`/`UPDATE`).
+- **Business Problem:** Non-technical teams depend on engineers for ad-hoc SQL, while naive LLM-to-SQL tools risk hallucinated schemas, wrong database context, silent wrong metrics, SQL injection, and destructive queries (`DROP`/`DELETE`/`UPDATE`).
 - **End-to-End Solution:**
-  - Connects dynamically to **local or remote SSL-enabled PostgreSQL** databases without hardcoding schemas.
+  - Connects dynamically to **local or remote SSL-enabled PostgreSQL** databases (including **Neon**) without hardcoding schemas.
   - Inspects tables, columns, data types, PKs, FKs, and `CHECK` constraints automatically.
-  - Detects ambiguous questions before SQL generation and supports conversational follow-ups.
+  - Detects **cross-database mismatches** before SQL generation and surfaces non-blocking toast warnings.
+  - Detects **ambiguous questions** before SQL generation, renders **tick-mark clarification options**, and supports conversational follow-ups.
   - Validates every query with **SQLGlot AST parsing** and executes strictly inside **read-only transactions** using a **non-superuser** role.
   - Verifies results and self-corrects failed/defective SQL up to **2 times**, revalidating every retry.
 
@@ -25,7 +26,7 @@ A modular, security-first **AI Text-to-SQL Copilot** for PostgreSQL. Ask busines
 
 | Status | Capabilities |
 |---|---|
-| ✅ **Implemented** | • Dynamic Local & Remote PostgreSQL connection (`sslmode` support)<br>• Automatic schema & `CHECK` constraint discovery<br>• OpenAI NL-to-SQL generation (`gpt-4o-mini`)<br>• Ambiguity detection with interactive tick-mark UI + conversational follow-ups<br>• SQLGlot AST validation + read-only, timeout-capped, non-superuser execution<br>• Structural & result verification with max-2 bounded self-correction<br>• 32-case benchmark suite + 45-question multi-DB test bank<br>• 4 PostgreSQL test databases (`company_a_db`, `shopsphere_db`, `food_delivery_db`, `saas_business_db`)<br>• Streamlit SaaS UI (`Copilot`, `Query History`, `Evaluation`) |
+| ✅ **Implemented** | • Dynamic Local & Remote PostgreSQL connection (`sslmode`, Neon `DATABASE_URL` / `NEON_DATABASE_URL` auto-fill)<br>• Automatic schema & `CHECK` constraint discovery<br>• Cross-database context guard (`app/schema_guard.py`) with mismatch toast alerts<br>• OpenAI NL-to-SQL generation (`gpt-4o-mini`) with reserved-keyword alias sanitization<br>• Ambiguity detection with smart tick-mark UI + conversational follow-ups<br>• SQLGlot AST validation + read-only, timeout-capped, non-superuser execution<br>• Structural & result verification with max-2 bounded self-correction<br>• 32-case benchmark suite + 45-question multi-DB test bank<br>• 4 PostgreSQL test databases (`company_a_db`, `shopsphere_db`, `food_delivery_db`, `saas_business_db`)<br>• **InsightDB V2** Light SaaS UI (`Copilot`, `Chat History`, `Evaluation`, `.streamlit/config.toml`) |
 | 🗓️ **Planned** | • User authentication / SSO (OAuth/SAML) for public multi-tenant hosting<br>• Persistent external audit & query-history database<br>• Interactive result charting<br>• Automated CI/CD workflow |
 
 ---
@@ -34,11 +35,12 @@ A modular, security-first **AI Text-to-SQL Copilot** for PostgreSQL. Ask busines
 
 | Feature | Module(s) | What It Does |
 |---|---|---|
-| 🤖 **NL-to-SQL Generation** | `app/sql_generator.py` | • Uses official OpenAI SDK JSON mode<br>• Grounded strictly in inspected schema (refuses missing tables/columns)<br>• Returns SQL, explanation, tables/columns used, and assumptions |
-| 🔌 **Dynamic DB Connection** | `app/connection_manager.py` | • Supports Local DBs and Remote PostgreSQL (`Host/IP`, `Port`, `SSL Mode`, `Timeout`)<br>• Includes `Test Connection` and credential-safe error classification |
+| 🤖 **NL-to-SQL Generation** | `app/sql_generator.py` | • Uses official OpenAI SDK JSON mode with dynamic `OPENAI_API_KEY` resolution<br>• Grounded strictly in inspected schema & sanitizes reserved-keyword aliases (`or` → `ord_ref`)<br>• Returns SQL, explanation, tables/columns used, and assumptions |
+| 🔌 **Dynamic DB Connection** | `app/connection_manager.py` | • Supports Local DBs and Remote PostgreSQL (`Host/IP`, `Port`, `SSL Mode`, `Timeout`)<br>• Auto-fills Neon host/username from Streamlit Secrets / `.env` and includes `Test Connection` |
 | 🔍 **Schema Discovery** | `app/connection_manager.py` | • Extracts tables, columns, data types, PKs, FKs, and `CHECK` constraints<br>• Zero hardcoded schemas |
-| 🛡️ **SQL Safety & Execution** | `app/sql_validator.py`<br>`app/query_executor.py` | • SQLGlot AST allows only single-statement `SELECT` queries<br>• Blocks DDL/DML, writable CTEs, comments, and system catalogs<br>• Enforces `SET LOCAL TRANSACTION READ ONLY`, `10s` timeout, `1000`-row limit, and `NOSUPERUSER` role |
-| ❓ **Ambiguity Handling** | `app/ambiguity_detector.py` | • Flags vague requests (e.g., *"Show best customers"*, *"Show top 5 products"*)<br>• Generates targeted clarifications rendered as tick-mark checkboxes in UI |
+| 🧭 **Cross-DB Context Guard** | `app/schema_guard.py` | • Detects when a question belongs to another configured DB (e.g., asking about restaurants on `shopsphere_db`)<br>• Blocks wrong-DB SQL generation and triggers a `st.toast` switch-database alert |
+| 🛡️ **SQL Safety & Execution** | `app/sql_validator.py`<br>`app/query_executor.py` | • SQLGlot AST allows only single-statement `SELECT` queries & strips ANSI error codes<br>• Blocks DDL/DML, writable CTEs, comments, and system catalogs<br>• Enforces `SET LOCAL TRANSACTION READ ONLY`, `10s` timeout, `1000`-row limit, and `NOSUPERUSER` role |
+| ❓ **Ambiguity & Tick-Mark UI** | `app/ambiguity_detector.py`<br>`streamlit_app.py` | • Flags vague requests (*"best-selling products"*, *"top customers"*, *"monthly sales"*)<br>• Parses clarification options into interactive **tick-mark checkboxes** + custom input |
 | 💬 **Follow-ups & Context** | `app/conversation_manager.py` | • Preserves intent across follow-ups (*"Only from Bengaluru"*) and corrections (*"Make it top 3"*)<br>• Isolates context per user session and database |
 | ✅ **Verification & Self-Fix** | `app/answer_verifier.py` | • Checks JOINs, `WHERE` filters, aggregations/`GROUP BY`, `ORDER BY`/`LIMIT`, `NULL`s, duplicates, and empty sets<br>• Attempts up to **2** re-validated self-corrections on failures |
 | 🔄 **Safe DB Switching** | `app/copilot_service.py` | • Disposes old engine and clears cached schema, conversation context, and query history on every switch |
@@ -52,13 +54,15 @@ A modular, security-first **AI Text-to-SQL Copilot** for PostgreSQL. Ask busines
 
 ```mermaid
 flowchart TD
-    U["User (Business Question / Follow-up)"] --> UI["Streamlit UI (streamlit_app.py)"]
+    U["User (Business Question / Follow-up)"] --> UI["InsightDB Streamlit UI (streamlit_app.py)"]
     UI --> CS["CopilotSessionService (app/copilot_service.py)"]
     CS --> CM["DynamicDatabaseManager (app/connection_manager.py)"]
     CM -->|"Local / Remote SSL + Read-Only Role"| PG[("PostgreSQL Databases: company_a_db, shopsphere_db, food_delivery_db, saas_business_db")]
     CM -->|"Tables, Columns, PKs, FKs, CHECK Constraints"| SD["Schema Discovery Snapshot"]
-    SD --> AD["AmbiguityDetector & ConversationCopilot (app/ambiguity_detector.py, app/conversation_manager.py)"]
-    AD -->|"Ambiguous"| CLAR["Clarification Questions (Tick-mark UI)"]
+    SD --> SG_GUARD["SchemaGuard (app/schema_guard.py)"]
+    SG_GUARD -->|"Wrong DB Mismatch"| TOAST["st.toast Switch-DB Alert"]
+    SG_GUARD -->|"Schema Match"| AD["AmbiguityDetector & ConversationCopilot (app/ambiguity_detector.py, app/conversation_manager.py)"]
+    AD -->|"Ambiguous"| CLAR["Clarification Questions (Tick-mark Checkboxes)"]
     CLAR --> U
     AD -->|"Clear / Resolved Intent"| SG["OpenAI SQLGenerator (app/sql_generator.py)"]
     SG -->|"PostgreSQL SQL + Explanation"| SV["SQLValidator (app/sql_validator.py - SQLGlot AST)"]
@@ -78,14 +82,16 @@ flowchart TD
 
 | Issues | Root Cause | Solution | Reason |
 |---|---|---|---|
+| **SQL reserved keywords used as table aliases** (e.g., `FROM order_revenue or`, crashing SQLGlot with ANSI-colored `ParseError`) | LLM abbreviated `order_revenue` to `or` (a reserved SQL keyword), and `sqlglot` emitted terminal ANSI escape codes into UI error strings | Forbade reserved-keyword aliases in `SQLGenerator` & `AnswerVerifier` prompts, added `_sanitize_reserved_aliases()` (`or` → `ord_ref`), and stripped ANSI codes in `SQLValidator` | Prevents syntax failures on valid CTE queries and keeps UI error messages clean |
+| **Cross-database questions failing late or hitting wrong schema** (e.g., asking about restaurants while `shopsphere_db` was active) | Queries went straight to SQL generation without checking whether requested entities belonged to another configured database | Built `app/schema_guard.py` (`SchemaGuardResult`, concept-group & distinctive-table matching) and surfaced `toast_message` via `st.toast` | Stops wrong-database queries before LLM/DB calls and guides the user to switch databases |
+| **Ambiguous business questions skipping clarification & generic tick options** | `AmbiguityDetector` sometimes guessed metrics for *"best-selling products"* / *"top customers"*, and UI tick-option parser missed colon/`Do you mean` lists | Tightened `AMBIGUITY_SYSTEM_PROMPT` for underspecified metrics and upgraded `_extract_tick_options()` in `streamlit_app.py` to parse colon lists, `Do you mean` lists, and metric cues | Triggers clear tick-mark clarifications only when metric ambiguity materially changes the SQL |
+| **Streamlit Community Cloud `st.secrets` & cached `OPENAI_API_KEY` issues** | Services cached `os.getenv("OPENAI_API_KEY")` once in `__init__()`, empty container env vars blocked `st.secrets` mirroring, and `st.session_state` widget keys ignored default `value=` | Added dynamic `_resolve_api_key()` at call time, recursive `st.secrets.to_dict()` syncing (`if not os.environ.get(k)`), `psql '...'` URL cleanup, and session-state-safe prefill | Ensures Secrets and API keys resolve reliably on Streamlit Cloud without exposing credentials |
 | **LLM over-refused derived metrics** (e.g., rejecting *"top 5 customers by revenue"* as missing a `revenue` column) | Strict anti-hallucination prompt treated derived business terms like `revenue` as missing columns instead of `quantity * unit_price` | Updated `SYSTEM_PROMPT` in `app/sql_generator.py` to explicitly permit standard derived expressions using existing schema columns | Eliminates false `schema_mismatch` errors while still blocking invented tables/columns |
 | **Silent 0-row results from wrong status casing/enums** (e.g., `WHERE payment_status = 'Paid'` instead of `'paid'` or `'succeeded'`) | Schema context only exposed column names and types, not allowed categorical values | Extended `inspect_schema()` to read PostgreSQL `CHECK` constraints and surface them in `format_schema_context()` | Gives the LLM exact allowed status strings (`'paid'`, `'succeeded'`, `'delivered'`) without querying any table data |
-| **Over-eager ambiguity prompts on clear Medium/Hard queries** (e.g., asking what *"total orders"* or *"active subscriptions"* means) | `AmbiguityDetector` lacked clear boundaries between truly underspecified metrics and explicit SQL filters | Refined `AMBIGUITY_SYSTEM_PROMPT` so explicit metrics/statuses/groupings proceed directly, and added tick-mark clarification options in UI | Cut unnecessary clarifications in live 21-query diagnostic from `15/21` non-passing to `13/21` `checks_passed` with `0` SQL errors |
 | **Writable CTE & SQL injection bypass risks** (`WITH d AS (DELETE FROM orders RETURNING *) SELECT * FROM d;`) | Checking only the root statement type (`SELECT`) misses nested DML inside PostgreSQL CTEs or comments | Walked the full SQLGlot AST in `SQLValidator`, blocked comments/multi-statements/system catalogs, and enforced `SET LOCAL TRANSACTION READ ONLY` + `NOSUPERUSER` | Provides defense-in-depth so neither prompt injection nor LLM mistakes can mutate data |
 | **False column-validation errors on aliased CTEs** (`WITH big_orders AS (...) SELECT b.amount FROM big_orders b`) | `SQLValidator` skipped CTE table names without registering their local aliases (`b`) for column checks | Added `derived_aliases` tracking in `app/sql_validator.py` for CTE and subquery aliases | Supports complex analytical CTEs without weakening real-table column validation |
 | **Cross-database schema & conversation leakage risk** | Switching databases while keeping an active engine, cached schema, or conversation history could apply old context to a new DB | Enforced `disconnect()` + `reset_conversation()` + history wipe inside `DynamicDatabaseManager.connect()` and `CopilotSessionService.connect_database()` | Guarantees zero stale schema or prompt-context carryover across database switches |
-| **Timestamp comparison false negatives in benchmark** (`E08` failed despite identical SQL) | `evaluate_cases()` converted `datetime` cells to ISO strings before `compare_results()`, causing `("str", ...)` vs `("dt", ...)` type-tag mismatch | Passed raw `gt_exec.rows` to `compare_results()` and reserved `_json_safe()` strictly for report export | Ensures accurate `TIMESTAMPTZ`/`DATE` matching alongside `Decimal` and `NULL` comparisons |
-| **Browser password autofill breaking local `.env` auth** *(UI/integration challenge)* | Browser-autofilled characters in `st.text_input` overrode server-side `COMPANY_A_RO_DB_PASSWORD` | Added **"Use .env read-only password"** option in `streamlit_app.py` that resolves credentials server-side without rendering them in HTML | Smooth local UX without ever exposing database passwords in the browser DOM |
+| **UI text contrast, XSS risk, and oversized banners in Streamlit** *(UI/integration challenge)* | Default Streamlit theme caused low-contrast labels, unescaped user text in HTML blocks, and permanent connection banners | Added `.streamlit/config.toml` light theme, `#0F172A` typography, `html.escape()` on chat messages, `st.toast` notifications, and auto-collapsing connection expander | Delivers a clean, readable SaaS interface without exposing passwords or cluttering the workspace |
 
 ---
 
@@ -109,7 +115,7 @@ flowchart TD
 | **Ambiguity Handling** | % of ambiguous/missing-schema cases handled safely | `scripts/run_benchmark.py` (`E10`, `M11`, `M12`, `H10`) | **100.0%** (`4 / 4`) |
 | **Average Query Latency** | Mean end-to-end time per case | `time.perf_counter()` | **3,490.62 ms** / case |
 | **API Token Usage & Cost** | Total tokens & estimated USD cost (`gpt-4o-mini`) | `UsageTrackingOpenAIClient` | **67,081** in / **5,865** out (**$0.013579**) |
-| **Automated Test Suite** | Phases 1–9, security, multi-DB, remote SSL, & `AppTest` | `python -m unittest discover -s tests -v` | **64 / 64 passed** (`24.61s`, 0 failed, 0 skipped) |
+| **Automated Test Suite** | Phases 1–9, security, multi-DB, remote SSL, cross-DB guard, & `AppTest` | `python -m unittest discover -s tests -v` | **73 / 73 passed** (verified after core/V2 UI fixes; **6 / 6** UI & external-connection tests re-verified after final cloud/tick-mark updates) |
 | **45-Case Multi-DB Batch** | Full batch across `shopsphere_db`, `food_delivery_db`, `saas_business_db` | `benchmarks/multi_db_advanced_questions.json` | **Not yet measured** as a full batch *(21-case live diagnostic: `13/21` `checks_passed`, `0` SQL errors)* |
 
 ---
@@ -135,16 +141,18 @@ flowchart TD
 | Path | Role |
 |---|---|
 | `app/config.py`, `app/db.py` | Environment-based DB config & Phase 1 SQLAlchemy engine helper |
-| `app/connection_manager.py` | Dynamic Local/Remote PostgreSQL connection (`sslmode`), error classification, & schema/`CHECK` inspector |
-| `app/sql_generator.py` | OpenAI NL-to-SQL service with schema context formatting & reference validation |
+| `app/connection_manager.py` | Dynamic Local/Remote PostgreSQL connection (`sslmode`, `from_url`), error classification, & schema/`CHECK` inspector |
+| `app/schema_guard.py` | Cross-database entity/concept mismatch detector with switch-DB toast prompts |
+| `app/sql_generator.py` | OpenAI NL-to-SQL service with schema context formatting, reserved-alias sanitization, & reference validation |
 | `app/ambiguity_detector.py` | Ambiguity detector & conversational follow-up/correction resolver |
 | `app/conversation_manager.py` | Per-session, per-database conversation state manager |
-| `app/sql_validator.py` | SQLGlot PostgreSQL AST safety validator & `LIMIT` enforcer |
+| `app/sql_validator.py` | SQLGlot PostgreSQL AST safety validator, ANSI error scrubbing, & `LIMIT` enforcer |
 | `app/query_executor.py` | Read-only transaction executor (`statement_timeout`, `max_rows`, non-superuser guard) |
 | `app/answer_verifier.py` | Deterministic structural/result verifier & bounded self-correction (max 2 retries) |
 | `app/evaluator.py` | Benchmark runner, result comparator, token/cost tracker, & JSON/CSV exporter |
-| `app/copilot_service.py` | Session-isolated orchestrator integrating Phases 2–6 for Streamlit |
-| `streamlit_app.py` | Minimal SaaS UI (`Copilot`, `Query History`, `Evaluation`, Local/Remote DB sidebar) |
+| `app/copilot_service.py` | Session-isolated orchestrator integrating Phases 2–6 + cross-DB guard for Streamlit |
+| `.streamlit/config.toml` | InsightDB V2 light SaaS theme configuration (`#F8FAFC` / `#FFFFFF` / `#2563EB`) |
+| `streamlit_app.py` | InsightDB V2 SaaS UI (`Copilot`, `Chat History`, `Evaluation`, tick-mark clarifications, toast notifications, Local/Remote DB sidebar) |
 | `benchmarks/` | `company_a_benchmark.json` (32 cases) & `multi_db_advanced_questions.json` (45 cases) |
 | `reports/` | Measured `company_a_benchmark_report.json` & `company_a_benchmark_report.csv` |
 | `scripts/` | `verify_db.py`, `run_benchmark.py`, `seed_shopsphere.py`, `seed_food_delivery.py`, `seed_saas_business.py` |
@@ -225,14 +233,12 @@ server** — creating the database alone is not enough.
    top-level keys:
    ```toml
    OPENAI_API_KEY = "sk-..."
-   APP_LOGIN_USERNAME = "demo"
-   APP_LOGIN_PASSWORD = "demo123"
    COMPANY_A_RO_DB_USER = "copilot_readonly"
    COMPANY_A_RO_DB_PASSWORD = "<readonly-password>"
-   DATABASE_URL = "postgresql://USER:PASSWORD@ep-xxx.aws.neon.tech:5432/food_delivery_db?sslmode=require"
+   NEON_DATABASE_URL = "postgresql://USER:PASSWORD@ep-xxx.aws.neon.tech:5432/food_delivery_db?sslmode=require"
    ```
-   `DATABASE_URL` (or `NEON_DATABASE_URL`) prefills the Remote-mode
-   host/user/password in the sidebar; the password is read server-side.
+   `NEON_DATABASE_URL` (or `DATABASE_URL`) auto-fills the Remote-mode
+   Host/IP and Username in the sidebar; the password is read server-side.
 3. **Reboot the app** after changing secrets (⋮ menu → Reboot app).
 4. **In the sidebar, choose Remote Database and select the database that
    matches your question** (food-delivery questions → `food_delivery_db`,
