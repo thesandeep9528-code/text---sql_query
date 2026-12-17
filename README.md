@@ -48,6 +48,35 @@ A modular, security-first **AI Text-to-SQL Copilot** for PostgreSQL. Ask busines
 
 ---
 
+## 📸 Application Walkthrough
+
+### 1. Sign-In & Demo Credentials Gate
+Clean SaaS authentication screen with auto-filled demo credentials (`demo` / `demo123`) and one-click demo sign-in.
+
+![InsightDB Sign-In Screen](docs/screenshots/01_login.png)
+
+### 2. Remote PostgreSQL / Neon Connection (Secrets Auto-Fill)
+Sidebar connection manager supporting Local and Remote SSL PostgreSQL, auto-filling Host/IP and Username from Streamlit Secrets while keeping passwords server-side.
+
+![Remote PostgreSQL Connection](docs/screenshots/02_remote_connection.jpg)
+
+### 3. Ambiguity Detection & Tick-Mark Clarification UI
+Before generating SQL, InsightDB detects underspecified business metrics and presents selectable tick-mark options plus custom clarification input.
+
+![Ambiguity Detection and Tick-Mark Clarification](docs/screenshots/03_ambiguity_clarification.png)
+
+### 4. Verified SQL Generation & Read-Only Query Results
+Displays structured query metrics (`Rows Returned`, `Execution Time`, `Verification: checks_passed`), clean result tables, and formatted PostgreSQL SQL.
+
+![Verified SQL and Query Results](docs/screenshots/04_verified_sql_results.png)
+
+### 5. Automated Benchmark Evaluation Dashboard
+Tracks measured `company_a_db` benchmark accuracy (`90.62%`, `29/32` passed), execution success (`92.86%`), average latency, estimated API cost, and per-case results.
+
+![Benchmark Evaluation Dashboard](docs/screenshots/05_benchmark_evaluation.jpg)
+
+---
+
 ## 3. 🏗️ Interactive Architecture Diagram
 
 > **Interactive Viewer:** Open [docs/architecture.html](docs/architecture.html) locally in any browser for **Zoom In/Out**, **Rotate Left/Right**, **Drag/Pan**, **Fit to Screen**, and **Reset View** controls. *(GitHub's native Mermaid renderer displays the diagram statically and does not support rotation controls.)*
@@ -159,6 +188,7 @@ flowchart TD
 | `sql/` | Schemas & read-only role scripts for `company_a`, `shopsphere`, `food_delivery`, and `saas_business` |
 | `tests/` | 64 automated unit, security, live PostgreSQL, multi-DB, external connection, & UI tests |
 | `docs/architecture.html` | Standalone interactive Mermaid architecture viewer (Zoom, Rotate, Pan, Fit, Reset) |
+| `docs/screenshots/` | Ordered application walkthrough screenshots (`01_login.png` – `05_benchmark_evaluation.jpg`) |
 
 ---
 
